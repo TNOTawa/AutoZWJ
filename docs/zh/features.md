@@ -1,5 +1,7 @@
 # 功能详解
 
+简体中文 | [English](../en/features.md) | [日本語](../ja/features.md)
+
 ## 支持的导入格式
 
 | 格式 | 扩展名 | 说明 |
@@ -14,68 +16,48 @@
 
 ## 模板驱动生成
 
-AutoZWJ 的核心设计是**模板驱动**：
+新物件沿用时间轴上已有物件的效果链。生成步骤如下。
 
 1. 用户在时间轴上选中一个或多个已有物件
 2. 插件读取这些物件的 alias，提取其 `[Object.0]` 或 `[0.0]` 起始的效果链
-3. 生成时，以该效果链为基础，仅替换再生位置、速度、循环、帧范围等参数
+3. 生成时沿用模板效果链，替换再生位置、速度、循环和帧范围等参数
 4. 效果链中的隐藏键（如 `Group=1`、`Group2=1`）原样保留
 
-### 模板 Alias 归一化
+### 统一模板 Alias 的节标题
 
-`get_object_alias()` 返回 `[Object]`/`[Object.N]`，而 `create_object_from_alias()` 接受 `[0]`/`[0.N]`。插件在提取模板链时会自动将 `[Object.N]` 归一化为 `[0.N]`。
+`get_object_alias()` 返回 `[Object]` 和 `[Object.N]`，`create_object_from_alias()` 接受 `[0]` 和 `[0.N]`。提取模板链时，插件会把 `[Object.N]` 改写为 `[0.N]`。
 
 ---
 
-## 多源映射策略
+## 多模板映射
 
-当选中 ≥2 个模板物件时，生成循环会为每个目标物件选择一个模板：
+选中至少两个模板后，可以选择下列分配方式。
 
 ### 顺序轮替
 
-按模板池索引循环分配。支持三种子模式：
-- **顺序**：0 → 1 → 2 → 0 → ...
-- **倒序**：2 → 1 → 0 → 2 → ...
-- **洗牌**：基于工程文件路径哈希生成确定性洗牌序列
+按模板索引循环。以三个模板为例，顺序是 `0 → 1 → 2 → 0`，倒序是 `2 → 1 → 0 → 2`。洗牌顺序由工程文件路径的哈希决定。
 
 ### 随机抽选
 
-基于工程文件路径哈希 + 全局物件索引生成确定性随机数：
-- 同一工程文件总是产生相同的随机分配结果
-- 可选**禁止连续重复**：若随机到与上一个相同的模板，则自动取下一个
+插件用工程文件路径的哈希和全局物件索引抽选模板。在相同条件下，重复生成会得到同样的分配。开启「禁止连续重复」后，抽中上一个模板时改用模板列表里的下一项。
 
 ### 和弦映射
 
-将同一帧上出现的多个音符视为一个和弦，按和弦中的位置分配模板：
-- `chord.index`：该音符在 chord 中的位置（从 1 开始）
-- `chord.count`：该 chord 中的音符总数
-- 需要多音符策略设为"全部独立"才能正常工作
+将多音符策略设为「全部独立」。同一帧起始的多个音符算作一个和弦，模板按音符在和弦中的位置分配。`chord.index` 是音符在和弦里的位置，从 1 开始。`chord.count` 是和弦的音符数。
 
 ---
 
 ### 动画序列 [beta]
 
-将选中的多个模板物件按时间轴顺序视为一个音的动画序列：
-- 以第一个物件的开始帧到最后一个物件的结束帧作为源范围
-- 生成时把整个序列映射到音符经过同步模式计算后的统一范围
-- 每个子物件保留相对于序列的时长和间隙
-- 按模板物件的相对图层差输出，并以整段序列参与层分配
-- “允许拉伸”开启时，根据同步策略拉伸相对时长；关闭时保留模板绝对时长，并从后半段开始裁切以适应音符范围
+选中的模板按时间轴顺序组成一个动画序列。源范围从最早的起始帧到最晚的结束帧。整段序列一起分配图层，序列内各物件的相对层差会保留。
 
-该功能仍处于 beta 阶段，部分模板链、层分配策略和复杂和弦组合尚未覆盖完整测试。
+开启「允许拉伸」后，插件把整段动画映射到同步模式算出的音符范围内，各物件的时长和间隙按比例变化。关闭后，插件尽量保留模板物件的绝对时长，超出音符范围的尾部会裁掉。
+
+动画序列仍是 beta。部分模板链、层分配策略和复杂和弦组合还没有完整测试。
 
 ## 层分配算法
 
-层分配采用**贪婪首次适配**策略：
-
-```
-对于每个物件：
-  从 base_layer 开始遍历图层
-  若当前图层的结束帧 < 新物件的开始帧：
-    复用该图层
-  否则：
-    开辟新图层
-```
+优化模式采用贪婪首次适配。从 `base_layer` 开始逐层查找，复用第一个结束位置早于新物件起始位置的图层。没有符合条件的图层时，再开一层。
 
 ### 层分配策略
 
@@ -85,24 +67,24 @@ AutoZWJ 的核心设计是**模板驱动**：
 
 ### 反转轨道顺序
 
-将层分配结果倒序输出：最大图层号变最小，最小变最大。
+层分配完成后反转图层顺序，最大和最小的图层号互换，中间层按相同规则反转。
 
 ---
 
 ## 帧计算
 
-AviUtl2 **显示帧从 1 开始**，内部 `sf/ef` 以显示帧语义计算：
+AviUtl2 的显示帧从 1 开始。以跟随音符时长的情况为例，先算未取整的起止位置，再得到显示帧。
 
 ```
-sf = round(pos * fps + 1.0)   // 开始帧
-ef = round(bf)                // 结束帧
+obj_fp = pos * fps + 1.0
+bf = obj_fp + length * fps - 1
+sf = frame_round(obj_fp)       // 显示起始帧
+ef = frame_round(bf)           // 显示结束帧
 ```
 
-其中 `bf = sf + length * fps - 1`（未取整的浮点结束帧）。层分配时比较的是浮点 `bf` 与 `obj_fp`，取整仅用于最终输出。
+层分配按输出的 `sf` 和 `ef` 判断图层是否空闲。默认向上取整（`use_round_up`），和 AviUtl2 的 BPM 网格一致。关闭后改用四舍五入，物件可能和网格错开一帧。
 
-**向上取整帧**（`use_round_up`）默认开启：与 AviUtl2 的 BPM 网格算法一致，关闭后物件可能与网格不对齐。
-
-> **API 边界**：SDK 物件帧参数（`create_object_from_alias` / `create_object_from_media_file` 的 frame）是 **0 基数据帧**，显示 = 数据 + 1。调用时必须传 `sf - 1`；length 参数保持不变（`ef - sf`，实测为含结束端偏移，时长恰好正确）。
+`create_object_from_alias` 和 `create_object_from_media_file` 的 `frame` 参数从 0 开始。调用时传 `sf - 1`。`length` 参数传 `ef - sf`，按宿主包含结束端偏移的规则计算。
 
 ---
 
@@ -110,31 +92,19 @@ ef = round(bf)                // 结束帧
 
 ### 效果链解析
 
-`parse_effect_chain()` 从模板 alias 中提取效果链：
-1. 查找 `[0.N]` section 标记
-2. 读取 `effect.name=` 确定效果类型
-3. 其余 `键=值` 对作为参数
-4. 通过 `find_effect()` 查询 `effect_dict` 获取中文显示名
+`parse_effect_chain()` 查找模板 Alias 中的 `[0.N]` 节，从 `effect.name=` 读取效果类型，其余 `键=值` 对作为参数。`find_effect()` 从 `effect_dict` 查询中文显示名。
 
 ### 参数 Bake 注入
 
-`inject_param_bakes()` 将用户设置的 bake 值注入效果链：
-1. 定位到目标 `[0.N]` section
-2. 查找参数名，存在则替换，不存在则追加
-3. 运动参数（逗号分隔）特殊处理：仅替换起点/终点，保留方法、曲线等字段
-4. 配对参数（`.1` 后缀）独立处理
+`inject_param_bakes()` 在目标 `[0.N]` 节查找参数。已有的值直接替换，缺少的参数追加到节内。逗号分隔的运动参数只替换指定的起点或终点，方法、曲线等字段原样保留。带 `.1` 后缀的配对参数独立处理。
 
 ### 预设注入
 
-`inject_presets()` 将动态预设（如翻转效果块）插入到效果链的指定位置：
-1. 解析现有效果链为 section 列表
-2. 将预设效果块插入到用户拖拽指定的位置
-3. 自动重新编号 section 索引
-4. 稳定排序处理多个预设
+`inject_presets()` 把现有效果链拆成节，再把翻转等预设插入指定位置。多个预设按位置稳定排序，插入后重新给各节编号。
 
 ### 表达式求值
 
-`ExprEvaluator` 使用递归下降语法分析：
+`ExprEvaluator` 用递归下降分析表达式，运算优先级由下面的语法规则定义。
 
 ```
 expr     = or_expr
@@ -148,18 +118,15 @@ unary    = ( "!" | "-" ) unary | primary
 primary  = number | identifier [ "(" args ")" ] | "(" expr ")"
 ```
 
-支持的函数：
-- 数学：`abs`, `floor`, `ceil`, `round`, `sin`, `cos`, `sqrt`, `pow`, `min`, `max`, `clamp`
-- 随机：`rand(min, max)`, `rand_int(min, max)`（基于种子确定性）
-- 专用：`map_pitch(lo, hi)`（基于 `note.pitch_ratio` 线性映射）
+数学函数包括 `abs`、`floor`、`ceil`、`round`、`sin`、`cos`、`sqrt`、`pow`、`min`、`max` 和 `clamp`。`rand(min, max)` 和 `rand_int(min, max)` 的结果由随机种子决定。`map_pitch(lo, hi)` 则按 `note.pitch_ratio` 线性映射到指定范围。
 
 ---
 
 ## 持久化系统
 
-所有配置通过 `PROJECT_FILE` API 以 `rppinexo.*` 键名序列化到 AviUtl2 工程文件中：
+插件通过 `PROJECT_FILE` 把导入设置和工程历史写入 AviUtl2 工程，键名以 `rppinexo.` 开头。
 
-| 键名前缀 | 内容 |
+| 键名 | 内容 |
 |----------|------|
 | `rppinexo.file_path` | 当前加载的工程文件路径 |
 | `rppinexo.history_N` | 第 N 条历史记录的文件路径 |
@@ -168,40 +135,33 @@ primary  = number | identifier [ "(" args ")" ] | "(" expr ")"
 | `rppinexo.mapping_strategy` / `mapping_sequential_order` / `mapping_no_consecutive` | 多源映射设置 |
 | ... | 其余所有 OutputConfig 字段 |
 
-跨工程隔离：任何 EDIT_SECTION 回调入口都会先执行 `g_project_state = ProjectState{}` 重置全局状态，再从 `PROJECT_FILE` 重新加载。
+读取 AviUtl2 工程设置时，`load_project_state_from_project_file()` 会先清空当前工程状态，再从对应的 `PROJECT_FILE` 读回设置。
 
 ---
 
 ## 文件拖放支持
 
-插件注册了文件拖放处理器，支持将 `.rpp` / `.mid` / `.ust` / `.ustx` 工程文件直接拖入 AviUtl2 窗口自动解析。若拖放无反应，请到 `设置 - 导入插件设置` 中确认这些扩展名已列入受支持的文件类型。拖放后会自动将文件加入历史记录。
+把 `.rpp`、`.mid`、`.midi`、`.ust` 或 `.ustx` 文件拖到 AviUtl2 窗口。插件会解析文件并加入历史记录。拖放无反应时，到「设置 → 导入插件设置」检查扩展名是否已列入支持的文件类型。
 
 ---
 
 ## BPM 网格同步工具
 
-`tools/tempo/tempo_apply.cpp` 实现了从解析后的 tempo map 和 RPP `MARKER` 到 AviUtl2 `set_grid_bpm_list` / `set_mark_frame` 的桥接：
+`src/tools/tempo/tempo_apply.cpp` 用 `set_grid_bpm_list` 写入速度图，用 `set_mark_frame` 写入 REAPER 的 `MARKER`。
 
-### Tempo Map 统一转换
+### 速度图转换
 
-`tempo_map_to_bpm_info()`（`parsers/tempo_convert.h`）负责将 MIDI 和 RPP 两种来源的 tempo map 统一转换为 `BPM_INFO[]` 格式：
+`tempo_map_to_bpm_info()`（`src/parsers/tempo_convert.h`）以秒为单位把 MIDI 和 RPP 的速度图转换成 `BPM_INFO[]`。同一时间点有多个事件时，拍号事件优先于速度事件。
 
-- 在**秒域**进行统一计算，不依赖 tick 或 beat 单位
-- `offset` 恒为 0，每个 tempo 点从自身 `start` 起按 `beat` 生成拍线
-- 同时间点多事件时，拍号优先于 tempo
-- 基准时间偏移叠加到每个 `BPM_INFO.start` 上
-- RPP 标记点按相同的基准时间、场景帧率和帧取整设置写入时间轴，名称转换为标记备忘录
+基准时间偏移加到每个 `BPM_INFO.start` 上，`offset` 始终为 0。每个变速点从自己的 `start` 起按 `beat` 画拍线。RPP 标记点使用同一基准时间、场景帧率和取整设置，标记名存入备忘录。
 
 ### 触发方式
 
-- 导航栏菜单：工具 → 应用BPM网格到时间轴
-- 通过 `call_edit_section_param` 回调写入，不自动持久化
+在导航栏选择「工具 → 应用BPM网格到时间轴」，插件会通过 `call_edit_section_param` 回调写入。这项操作需要手动触发。
 
 ---
 
 ## 国际化（i18n）
-
-`src/i18n/` 模块提供运行时多语言支持：
 
 ### 语言资源
 
@@ -211,14 +171,13 @@ primary  = number | identifier [ "(" args ")" ] | "(" expr ")"
 | `src/i18n/lang/en.ini` | 英语 |
 | `src/i18n/lang/ja.ini` | 日本語 |
 
-语言文件在 CMake 构建时通过 `configure_file()` 嵌入到 `i18n_embedded.h`，无需外部资源文件。
+CMake 用 `configure_file()` 把语言文件嵌入 `i18n_embedded.h`。插件运行时直接读取内置翻译。
 
 ### 语言检测与切换
 
-1. **首次启动**：调用 AviUtl2 SDK `get_language_text()` 检测宿主 UI 语言（通过 `HostLangDetector` 回调）
-2. **回退机制**：若宿主检测不可用，使用 `GetUserDefaultLocaleName()` 检测系统 locale
-3. **手动切换**：菜单「语言设置」可手动选择 zh-CN / en / ja
-4. **持久化**：选择写入 `%APPDATA%\AutoZWJ\settings.ini` 的 `[AutoZWJ]` section
+首次启动时，`HostLangDetector` 通过 AviUtl2 SDK 的 `get_language_text()` 判断宿主界面的语言。检测不到时，用 `GetUserDefaultLocaleName()` 读取系统区域设置。
+
+在「语言设置」菜单中可以切换简体中文（`zh-CN`）、英语（`en`）或日语（`ja`）。选择保存在 `%APPDATA%\AutoZWJ\settings.ini` 的 `[AutoZWJ]` 节。
 
 ### API
 
@@ -232,18 +191,17 @@ template<typename... Args>
 std::string tr_fmt(zh_key, args...);       // 格式化翻译字符串（C++20 std::format）
 ```
 
-所有 UI 字符串通过 `tr()` 包裹，以中文为 key 查询对应语言的翻译。效果名称通过 AviUtl2 SDK 的 `get_language_text()` 在运行时动态翻译。
+界面文案用 `tr()` 按中文原文查翻译。效果名称在运行时交给 AviUtl2 SDK 的 `get_language_text()` 翻译。
 
 ---
 
 ## 界面字体与简体中文支持
 
-AviUtl2 默认主题字体为 `Yu Gothic UI`：该字体缺少简体字形（中文界面显示为问号），
-且多数字体的中文字形默认优先日文写法。插件按以下规则保证中文界面可读：
+AviUtl2 的默认主题字体 `Yu Gothic UI` 缺少部分简体字形，中文可能显示成问号。一些字体有相应字符，但会显示为日文字形。插件会在简体中文宿主下检查字体，并为缺字补上字形。
 
-1. **首次启动检测**：通过 `get_language_text()` 词条探针判定宿主界面语言，仅在简体中文宿主下执行字体校正，并把 `font_auto_setup_done` 写入 `AutoZWJ.preferences.ini`，之后不再自动改写用户选择
-2. **字体判定**（`src/ui/font_support.cpp`）：家族真实存在（字体枚举确认，避免 GDI 静默替换成系统默认字体）+ 覆盖简体中文界面探针文本 + 字体签名声明 GB2312 代码页（排除只声明日文代码页的 `Yu Gothic UI` / `Meiryo` / `MS Gothic` 等）
-3. **自动分配**：判定失败时依次尝试 `Microsoft YaHei` → `Microsoft YaHei UI` → `Noto Sans SC` → `DengXian` → `SimSun`，写入首个可用字体；全部不可用时保持原字体并在宿主控制台记录 `AutoZWJ:` 日志
-4. **补字兜底**：主字体缺少简体字形时，ImGui 字体图集合并微软雅黑补字，避免出现问号
+1. 首次启动时，通过 `get_language_text()` 检查宿主的界面语言。只在简体中文宿主下校正字体，并把 `font_auto_setup_done` 写入 `AutoZWJ.preferences.ini`，以后保留用户自己选的字体。
+2. `src/ui/font_support.cpp` 枚举已安装字体，避免把 GDI 临时替换的字体当成用户所选字体。字体须覆盖简体中文测试文本，签名也须声明 GB2312 代码页。像 `Yu Gothic UI`、`Meiryo` 和 `MS Gothic` 这样只声明日文代码页的字体会被排除。
+3. 当前字体不合适时，依次检查 `Microsoft YaHei`、`Microsoft YaHei UI`、`Noto Sans SC`、`DengXian` 和 `SimSun`，使用首个可用字体。如果都不可用，就保留原字体，并在宿主控制台写入以 `AutoZWJ:` 开头的日志。
+4. 主字体缺少简体字形时，ImGui 字体图集会用微软雅黑补字。
 
-首选项「字体设置」可随时改回「跟随AviUtl2主题」或指定其他字体；「恢复默认」会一并重置首次启动标记。
+在首选项的「字体设置」中，可以选「跟随AviUtl2主题」，也可以指定其他字体。点击「恢复默认」时会一并重置首次启动标记。

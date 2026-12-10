@@ -1,11 +1,17 @@
-<h1 align="center">
-  <img src="docs/images/logo.svg" alt="AutoZWJ" width="180"><br>
-  <strong>AutoZWJ</strong>
-</h1>
+<p align="center">
+  English |
+  <a href="docs/zh/README.md">简体中文</a> |
+  <a href="docs/ja/README.md">日本語</a>
+</p>
 
 <p align="center">
-  A plugin for AviUtl2<br>
-  An Otomad/YTPMV track alignment assistant supporting RPP, MIDI, and other project formats.
+  <img src="docs/images/logo.svg" alt="AutoZWJ" width="180">
+</p>
+
+<h1 align="center">AutoZWJ</h1>
+
+<p align="center">
+  An AviUtl2 plugin for aligning clips in Otomad and YTPMV projects.
 </p>
 
 <p align="center">
@@ -24,58 +30,44 @@
   <img src="https://img.shields.io/github/last-commit/TNOTawa/AutoZWJ" alt="Last commit">
 </p>
 
-<p align="center">
-  English |
-  <a href="docs/zh/README.md">简体中文</a> |
-  <a href="docs/ja/README.md">日本語</a>
-</p>
-
-Import media items from REAPER project files (`.rpp`), standard MIDI files (`.mid`), UTAU/OpenUTAU files (`.ust` / `.ustx`), or LRC lyrics files (`.lrc`) into the AviUtl2 timeline as objects, using existing objects as style templates.
+AutoZWJ reads REAPER projects (`.rpp`), MIDI files (`.mid`), UTAU projects (`.ust`), OpenUTAU projects (`.ustx`), and LRC lyrics (`.lrc`). Select objects on the AviUtl2 timeline as templates, then generate new objects using the timing in the imported file.
 
 ## Features
 
-- Parse REAPER `.rpp` / standard MIDI `.mid` / UTAU `.ust` / OpenUTAU `.ustx` / LRC `.lrc` files
-- Use existing timeline objects as style templates, inheriting their effect chains and parameters
-- Multi-source mapping: assign multiple templates using configurable strategies (sequential rotation / random selection / chord mapping / animation sequence [beta])
-- Effect chain editor: view template effect chains and bake parameters with fixed values / variable mappings / evaluated expressions
-- Script variable system: drive bake values with expressions such as `$note.velocity$ / 127 * 200`
-- BPM grid sync: apply MIDI/RPP tempo maps to AviUtl2's BPM grid
-- Internationalization: UI available in Simplified Chinese, English, and Japanese, with automatic host UI language detection
-- Automatic layer allocation below the template, compactly arranged
-- Alternating flips, object duration control, multi-note strategies, alternating row layout
-- Object and note sync modes, including stretch-and-hold-last-frame with optional next-note stretching
-- All parameters automatically read from the current scene (FPS, resolution) and persisted across sessions
+- New objects inherit their template's effects and parameters. AutoZWJ places them below the template and reuses layers where possible.
+- With multiple templates, choose **Sequential**, **Random**, **Chord Map**, or **Animation Sequence [beta]**.
+- View the template's effects in the effect chain editor. Select which parameters to bake and enter a fixed value, a variable, or an expression such as `$note.velocity$ / 127 * 200`.
+- Match objects to note lengths, stretch them to the next note, use a fixed frame count, or fill gaps. You can also hold the last frame and extend that hold to the next note.
+- Alternate flips, choose how to handle simultaneous notes, or place odd and even objects on alternating rows.
+- Apply a MIDI or REAPER tempo map to the AviUtl2 BPM grid.
+- The interface comes in Simplified Chinese, English, and Japanese. AutoZWJ detects AviUtl2's interface language on first use.
+- AutoZWJ reads the current scene's frame rate and resolution and saves your import settings.
 
 ## Installation
 
 ### Install with AviUtl2 Catalog
 
-We recommend installing AutoZWJ through [AviUtl2 Catalog](https://github.com/Neosku/aviutl2-catalog) for easier management and updates.
+Use [AviUtl2 Catalog](https://github.com/Neosku/aviutl2-catalog) to install and update AutoZWJ.
 
-### Drag-and-drop installation
+### Install by drag and drop
 
-Drag the `AutoZWJ.aux2` file directly into AviUtl2's preview window to install it automatically.
+Drop `AutoZWJ.aux2` onto the AviUtl2 preview window. AviUtl2 installs the plugin automatically.
 
-### Manual installation
+### Install manually
 
-Place `AutoZWJ.aux2` in AviUtl2's `Plugin` directory, then launch AviUtl2.
+Put `AutoZWJ.aux2` in the AviUtl2 `Plugin` directory, then launch AviUtl2.
 
-## Quick Start
+## Quick start
 
-1. **Start**<br>
-   Select **any object** on the timeline, right-click → **Configure import...**. If the timeline is empty, place any object first to serve as a template, or skip to step 2 and drop a project file
+1. Select an object on the timeline to use as a template. Right-click it and choose **[AutoZWJ] Configure Import...**. If the timeline is empty, add a clip first or start by dropping in a project file.
+2. If no project is loaded, AutoZWJ opens **Import Project**. Drop a `.rpp`, `.mid`, `.ust`, or `.ustx` file onto AviUtl2, choose a recent file from **Select recent REAPER file...**, or click **Browse...**. Check the track preview, then click **Confirm Import**.
+3. On the configuration page, select the tracks to generate, adjust the settings, and click **OK** or **Apply**.
 
-2. **Load a project**<br>
-   If no project is loaded yet, the plugin window opens on the import page automatically: drop a `.rpp` / `.mid` / `.ust` / `.ustx` file onto the AviUtl2 window, or choose a recent project / **Browse...** on the import page; then check the tracks to generate and click **Confirm import**
-
-3. **Configure and generate**<br>
-   Adjust parameters on the config page → click **OK** or **Apply**
-
-For detailed tutorials and feature explanations, see the [documentation](docs/en/index.md).
+[Usage guide and feature details](docs/en/index.md)
 
 ## Build
 
-Requires MinGW-w64 (g++ 15.2+), CMake 3.20+. The AviUtl2 SDK is managed as a git submodule; Dear ImGui is vendored under `src/thirdparty/imgui` at a fixed version. After the first clone, initialize the submodule:
+You need MinGW-w64 (g++ 15.2 or later) and CMake 3.20 or later. The AviUtl2 SDK is a Git submodule, and the Dear ImGui source is included in `src/thirdparty/imgui`. After cloning, run these commands from the repository root.
 
 ```powershell
 git submodule update --init
@@ -83,9 +75,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -G "MinGW Makefiles"
 cmake --build build
 ```
 
-Output: `build/AutoZWJ.aux2`.
-
-Official releases are built by GitHub Actions on `v*` tag pushes and published as GitHub Releases. See the [build guide](docs/zh/build.md) for details.
+The build produces `build/AutoZWJ.aux2`. Pushing a `v*` tag triggers a Release build and publishes it to GitHub Releases. [Build guide](docs/en/build.md)
 
 ## References
 
@@ -99,13 +89,13 @@ Official releases are built by GitHub Actions on `v*` tag pushes and published a
 
 ## Contributing
 
-Contributions to AutoZWJ are welcome, including bug fixes, feature improvements, documentation updates, and translations. We recommend the following process:
+Bug fixes, features, documentation updates, and translations are welcome.
 
-1. Fork this repository and create a dedicated branch
-2. Make your changes and perform the necessary builds and tests before committing
-3. Open a Pull Request describing the purpose, key changes, and verification results
+1. Fork the repository and create a working branch.
+2. Run the relevant builds and tests before committing your changes.
+3. Open a pull request that explains what changed, why, and how you tested it.
 
-For major features or architectural changes, please discuss the proposal in an Issue before starting implementation.
+For larger features or architectural changes, open an issue to discuss the approach first.
 
 <p align="center">
   <a href="https://github.com/TNOTawa/AutoZWJ/graphs/contributors">
@@ -113,20 +103,18 @@ For major features or architectural changes, please discuss the proposal in an I
   </a>
 </p>
 
-## Reporting Issues
+## Reporting issues
 
-If you encounter a problem or have a feature request, submit it through [Issues](https://github.com/TNOTawa/AutoZWJ/issues). Please include as much of the following information as possible:
+Search [Issues](https://github.com/TNOTawa/AutoZWJ/issues) to see if someone has already reported the bug or suggested the feature. When opening a bug report, include what you can from this list.
 
-- AutoZWJ version, AviUtl2 version, and Windows version
-- Project format used (RPP, MIDI, or LRC) and reproducible steps
-- Expected result and actual result
-- Relevant logs, screenshots, and a sanitized minimal sample file when necessary
-
-Please search existing Issues before submitting to avoid duplicates.
+- AutoZWJ, AviUtl2, and Windows versions
+- Project format (RPP, MIDI, UST, USTX, or LRC) and steps to reproduce the problem
+- What you expected and what happened
+- Relevant logs and screenshots, plus a minimal sample with private information removed if needed
 
 ## Donate
 
-If AutoZWJ is useful to you, you can support its continued development through either platform below.
+If AutoZWJ has helped you, you can support its development through either link below.
 
 <p align="center">
   <a href="https://ifdian.net/a/tnotawa">

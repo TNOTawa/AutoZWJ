@@ -1,40 +1,43 @@
 # 构建指南
 
+简体中文 | [English](../en/build.md) | [日本語](../ja/build.md)
+
 ## 依赖
 
 | 工具 | 版本 | 说明 |
 |------|------|------|
-| MinGW-w64 | g++ 15.2+ (需支持 C++20) | 构建自包含的静态 DLL |
+| MinGW-w64 | g++ 15.2+ (需支持 C++20) | 构建静态链接的插件 |
 | CMake | 3.20+ | 构建系统 |
 | AviUtl2 SDK | git 子模块 `aviutl2_sdk`（镜像仓库，跟踪上游 main） | 头文件位于 `include/aviutl2_sdk/` |
-| Dear ImGui | docking 分支固定版本，内联于 `src/thirdparty/imgui/`（见 [VENDOR.md](../thirdparty/imgui/VENDOR.md)） | — |
+| Dear ImGui | docking 分支固定版本 | 源码在 `src/thirdparty/imgui/`，版本见 [VENDOR.md](../../src/thirdparty/imgui/VENDOR.md) |
 | DirectX 11 SDK | — | Windows 自带 |
 
 ## 构建命令
 
-首次克隆后初始化 SDK 子模块：
+首次克隆后，先初始化 SDK 子模块。
 
 ```powershell
 git submodule update --init
 ```
 
-本地开发使用 Debug 构建（含完整调试信息，产物约 20MB）：
+本地开发用 Debug 构建。产物包含完整调试信息，约 20 MB。
 
 ```powershell
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -G "MinGW Makefiles"
 cmake --build build
 ```
 
-> MinGW Makefiles 为**单配置生成器**，构建类型由首次 `-DCMAKE_BUILD_TYPE` 锁定到缓存。若需切换 Debug/Release，先删除 `build/CMakeCache.txt` 再重新配置。
+> MinGW Makefiles 每个构建目录只使用一种构建类型。要在同一目录切换 Debug 和 Release，重新运行配置命令并指定 `-DCMAKE_BUILD_TYPE`。
 
 产物为 `build/AutoZWJ.aux2`。
 
 ## 版本与发布
 
-- 版本单一来源：`CMakeLists.txt` 首行 `project(AutoZWJ VERSION x.y.z)`，DLL 文件属性（文件版本、作者 TNOTawa 等）由 `src/version.rc.in` 模板经 `configure_file()` 生成注入
-- 正式产物（Release）由 GitHub Actions 构建：`.github/workflows/build.yml`，使用 MSYS2 UCRT64 + Ninja
-- 推送 `v*` tag 触发构建；CI 校验 tag 与 `project(VERSION)` 一致后发布 GitHub Release 并附带 `AutoZWJ.aux2`
-- 发版步骤：① 本地修改 `project()` 版本号并提交推送；② `git tag v0.2.7 && git push origin v0.2.7`
+版本号在 `CMakeLists.txt` 的 `project(AutoZWJ VERSION x.y.z)` 中定义。CMake 用 `src/version.rc.in` 生成文件版本、作者 TNOTawa 等 DLL 属性。
+
+发布时先修改 `project()` 中的版本号，提交并推送，再创建并推送同版本的 `v*` 标签。例如，发布 0.2.7 时依次运行 `git tag v0.2.7` 和 `git push origin v0.2.7`。
+
+推送标签后，[GitHub Actions 构建流程](../../.github/workflows/build.yml)会核对标签和 CMake 版本号，用 MSYS2 UCRT64 和 Ninja 构建 Release 版，并将 `AutoZWJ.aux2` 附到 GitHub Release。
 
 ---
 
@@ -60,16 +63,20 @@ src/
 │   └── tempo_convert.h             # tempo_map → BPM_INFO[] 共享转换（仅头文件）
 ├── codec/codec.h/cpp               # 字符编码转换（utf8/wide/cp932）
 ├── chain/template_chain.h/cpp      # 模板效果链提取与解析
-├── generation/generation.h/cpp     # 物件生成引擎（纯数据黑盒）
+├── generation/generation.h/cpp     # 计算要生成的物件
 ├── effect/effect_dict.h/cpp        # ExEdit2 效果参数字典（名称映射）
 ├── script/
 │   ├── expr_evaluator.h            # 递归下降表达式求值器（仅头文件）
 │   └── variable_subst.h            # $var$ 变量替换器（仅头文件）
+├── application/
+│   ├── import_service.h/cpp        # 按格式调用解析器
+│   └── project_controller.h/cpp    # 工程选择和历史记录
+├── adapters/
+│   └── project_file_store.h/cpp    # 读写工程设置和历史记录
 ├── ui/
-│   ├── file_picker.h/cpp           # 原生 Win32 OPENFILENAME 文件选择
-│   ├── project_state.cpp           # 解析调度、持久化、工程历史管理
+│   ├── file_picker.h/cpp           # Win32 文件选择对话框
 │   ├── imgui_window.h/cpp          # Dear ImGui + DX11 独立窗口
-│   ├── ui_config.h                 # UI 风格常量（字体、色彩系统、主题注入）
+│   ├── ui_config.h                 # 界面字体、颜色和主题
 │   ├── ui_components.h/cpp         # 轨道树、导入/配置页面、参数面板
 │   └── effect_chain_editor.h/cpp   # 效果链编辑器面板（参数 bake + 变量映射 + 预设拖拽）
 ├── tools/
@@ -84,18 +91,15 @@ src/
 
 ### 模板驱动生成
 
-以时间轴已有物件为样式模板，继承其效果链，仅替换再生位置/速度/循环等参数。这避免了为每种素材类型硬编码效果块，用户只需在时间轴上配置好一个"样板"物件即可。
+先在时间轴上设置好一个物件，再把它选作模板。新物件沿用模板的效果链，只替换再生位置、速度和循环等参数。各类素材可以共用这套生成流程。
 
-### 两阶段分离
+### 导入和生成
 
-1. 右键空白 → 选择工程（仅解析）
-2. 右键物件 → 配置导入 → ImGui 窗口内执行生成
-
-这种分离让用户可以先确认工程解析结果，再决定如何生成。
+插件先解析工程并预览轨道。选好模板后，在「配置导入」窗口里决定要生成哪些物件。
 
 ### 空轨过滤
 
-解析后保留空轨在树中（灰色可选），但生成时静默跳过。这保持了轨道结构的完整性，同时不影响输出。
+轨道树保留空轨，并以灰色显示。生成时会跳过这些轨道。
 
 ### 字符串编码
 
@@ -107,13 +111,13 @@ src/
 | PROJECT_FILE 键/值 | UTF-8 |
 | RPP 文件 | cp932 或 UTF-8（自动检测转换） |
 
-### AviUtl2 Round-trip 行为
+### Alias 往返读写
 
-`create_object_from_alias()` → `get_object_alias()` 往返会剥离非标准 section。因此自定义数据不能存在 alias 内，必须外移到 `PROJECT_FILE`。
+用 `create_object_from_alias()` 创建物件，再用 `get_object_alias()` 读回时，AviUtl2 会删去非标准的节。自定义数据应保存在 `PROJECT_FILE` 中。
 
 ### C++20
 
-项目使用 C++20 标准，主要用到了 `std::format`（`tr_fmt` 模板函数）和 `constexpr` 增强（色彩系统）。语言文件通过 CMake `configure_file()` 在构建时嵌入，无需运行时文件 I/O。
+项目使用 C++20。`tr_fmt` 用 `std::format` 格式化翻译文本，界面颜色用 `constexpr` 计算。CMake 通过 `configure_file()` 在构建时嵌入语言文件。
 
 ---
 

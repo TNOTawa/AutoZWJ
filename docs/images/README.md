@@ -1,11 +1,9 @@
 # AutoZWJ image assets
 
-All files in this directory are excluded from the repository's MIT License
-and are licensed under the Creative Commons Attribution-NonCommercial-
-NoDerivatives 4.0 International License.
+The assets in this directory are licensed under Creative Commons
+Attribution-NonCommercial-NoDerivatives 4.0 International. The repository's
+MIT License does not cover these assets.
 
-Copyright (c) 2026 TNOTawa. See the full license text in [`LICENSE`](LICENSE).
-
-The license permits sharing the unmodified assets with attribution. It does
-not permit commercial use or distribution of adapted material without
-separate permission from the copyright holder.
+Copyright (c) 2026 TNOTawa. You may share unmodified assets for noncommercial
+purposes if you give credit. Ask the copyright holder for separate permission
+to use the assets commercially or share modified versions. [Full license text](LICENSE)

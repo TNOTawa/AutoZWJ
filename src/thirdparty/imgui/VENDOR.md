@@ -1,13 +1,12 @@
-# Vendored: Dear ImGui (docking)
+# Dear ImGui source
 
-- Source: <https://github.com/ocornut/imgui>
-- Branch: `docking`
-- Commit: `94c05ba40b2f8a52cefb81f022d6c409ba979163`
-- Version: 1.93.0 WIP (docking)
-- Vendored on: 2026-09-06
+- Repository [ocornut/imgui](https://github.com/ocornut/imgui)
+- Branch `docking`
+- Commit `94c05ba40b2f8a52cefb81f022d6c409ba979163`
+- Version 1.93.0 WIP (docking)
+- Added on 2026-09-06
 
-Only the files required by this project are kept (core sources + DX11 / Win32
-backends). `imgui_demo.cpp`, `misc/` and `examples/` are omitted; add them
-back from the source commit above if ever needed.
+AutoZWJ includes the core sources and the DX11 and Win32 backends. If you need
+`imgui_demo.cpp`, `misc/`, or `examples/`, restore them from the commit above.
 
-License: MIT, see `LICENSE.txt`.
+[MIT License](LICENSE.txt)
