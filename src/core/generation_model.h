@@ -1,10 +1,12 @@
 #pragma once
+#include <cstdint>
 #include <string>
 #include <vector>
 #include "core/effect_model.h"
 
 struct TemplateEntry {
     int object_id = 0;
+    int64_t source_object_id = 0;
     std::string alias;
     std::string display_name;
     int layer = 0;

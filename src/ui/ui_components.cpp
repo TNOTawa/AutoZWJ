@@ -231,6 +231,7 @@ static void render_flat_track_node(size_t idx, bool read_only) {
     if (ImGui::Selectable(("##sel" + std::to_string(node.number)).c_str(), selected, flags, ImVec2(0, line_h))) {
         if (!read_only && !is_empty) {
             node.selected = !node.selected;
+            capture_track_selection(g_app.config_memory, g_app.project);
         }
     }
     ImGui::PopStyleVar();
@@ -942,7 +943,9 @@ void render_config_panel() {
     if (cfg.sync_mode == SYNC_MODE_FIXED || cfg.sync_mode == SYNC_MODE_GAP_FIXED ||
         cfg.sync_mode == SYNC_MODE_STRETCH_HOLD_LAST) {
         ImGui::Indent(UI::S(16.0f));
-        ImGui::InputInt(tr(u8"固定帧数"), &cfg.fixed_duration_frames, 1, 10);
+        if (ImGui::InputInt(tr(u8"固定帧数"), &cfg.fixed_duration_frames, 1, 10)) {
+            g_app.project.fixed_duration_frames_initialized = true;
+        }
         if (cfg.fixed_duration_frames < 1) cfg.fixed_duration_frames = 1;
         if (cfg.sync_mode == SYNC_MODE_STRETCH_HOLD_LAST) {
             ImGui::Checkbox(tr(u8"拉伸至下一音符"), &cfg.stretch_hold_last_to_next);

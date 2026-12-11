@@ -68,6 +68,8 @@ struct ProjectState {
     ObjDict objdict;
     std::vector<TrackNode> tracks;
     OutputConfig config;
+    // 固定帧数是否已有项目配置或模板/UI 初始化值。
+    bool fixed_duration_frames_initialized = false;
     std::string template_alias;
     int template_layer = 0;
     std::vector<FileHistoryEntry> file_history;

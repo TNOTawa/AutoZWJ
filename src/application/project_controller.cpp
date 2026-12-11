@@ -7,11 +7,18 @@
 
 bool g_project_state_dirty = false;
 
+static void apply_to_all_tracks(std::vector<TrackNode>& nodes, bool selected);
+
 bool select_project(AppState& app, const std::wstring& file_path) {
     auto parsed = parse_source(file_path);
     if (parsed.tracks.empty() && parsed.objdict.pos.empty()) {
         app_msg_set(AppMsgSeverity::Error, tr_str(u8"无法解析该文件，仅支持 .rpp / .mid / .ust / .ustx / .lrc"));
         return false;
+    }
+
+    if (app.config_memory.project_path != file_path) {
+        app.config_memory = SessionConfigMemory{};
+        app.config_memory.project_path = file_path;
     }
 
     app.project.file_path = file_path;
@@ -34,7 +41,13 @@ bool select_project(AppState& app, const std::wstring& file_path) {
     app.project.objdict.filelist = std::move(parsed.file_paths);
     app.project.has_data = true;
 
-    deselect_all_tracks(app);
+    const bool has_saved_track_selection = !app.config_memory.track_selection.empty();
+    apply_to_all_tracks(app.project.tracks, false);
+    if (has_saved_track_selection) {
+        restore_track_selection(app.config_memory, app.project);
+    } else {
+        capture_track_selection(app.config_memory, app.project);
+    }
 
     if (existed) {
         for (auto& entry : app.project.file_history) {
@@ -96,10 +109,12 @@ static void apply_to_all_tracks(std::vector<TrackNode>& nodes, bool selected) {
 
 void select_all_tracks(AppState& app) {
     apply_to_all_tracks(app.project.tracks, true);
+    capture_track_selection(app.config_memory, app.project);
 }
 
 void deselect_all_tracks(AppState& app) {
     apply_to_all_tracks(app.project.tracks, false);
+    capture_track_selection(app.config_memory, app.project);
 }
 
 static void invert_tracks(std::vector<TrackNode>& nodes) {
@@ -111,6 +126,7 @@ static void invert_tracks(std::vector<TrackNode>& nodes) {
 
 void invert_track_selection(AppState& app) {
     invert_tracks(app.project.tracks);
+    capture_track_selection(app.config_memory, app.project);
 }
 
 std::wstring get_project_summary(const AppState& app) {

@@ -279,6 +279,10 @@ static bool on_generate_from_imgui() {
 }
 
 static void on_open_config(EDIT_SECTION* edit) {
+    save_current_template_data();
+    for (const auto& template_session : g_app.templates) {
+        capture_template_memory(g_app.config_memory, template_session);
+    }
     update_scene_from_edit(edit);
     load_project_state_from_project_file(edit, g_app, g_host);
 
@@ -294,10 +298,9 @@ static void on_open_config(EDIT_SECTION* edit) {
         }
     }
 
-    flush_project_file_state(edit, g_app, g_host);
-
     int sel_num = edit->get_selected_object_num();
     if (sel_num <= 0) {
+        flush_project_file_state(edit, g_app, g_host);
         // 无模板也打开面板：无工程先进导入页，有工程进配置页由横幅引导
         if (g_app.project.has_data) {
             imgui_window_show();
@@ -317,6 +320,7 @@ static void on_open_config(EDIT_SECTION* edit) {
 
         TemplateEntry entry;
         entry.object_id = i;
+        entry.source_object_id = edit->get_object_id(obj);
         entry.alias = alias_ptr;
         entry.chain = extract_template_chain(entry.alias);
         if (entry.chain.empty()) continue;
@@ -333,10 +337,14 @@ static void on_open_config(EDIT_SECTION* edit) {
             entry.display_name = tr_str(u8"模板") + std::to_string(i + 1);
         }
 
-        g_app.templates.push_back({std::move(entry), {}, {}, {}});
+        TemplateSession session{std::move(entry), {}, {}, {}};
+        session.effects = parse_effect_chain(session.source.chain);
+        restore_template_memory(g_app.config_memory, session);
+        g_app.templates.push_back(std::move(session));
     }
 
     if (g_app.templates.empty()) {
+        flush_project_file_state(edit, g_app, g_host);
         if (g_host.logger) g_host.logger->error(g_host.logger, utf8_to_wide(tr_str(u8"无法读取任何选中物件的数据")).c_str());
         return;
     }
@@ -356,10 +364,13 @@ static void on_open_config(EDIT_SECTION* edit) {
     {
         const auto& primary = g_app.templates[0].source;
         int tpl_duration = primary.ef - static_cast<int>(primary.sf) + 1;
-        if (tpl_duration > 0) {
+        if (!g_app.project.fixed_duration_frames_initialized && tpl_duration > 0) {
             g_app.project.config.fixed_duration_frames = tpl_duration;
+            g_app.project.fixed_duration_frames_initialized = true;
         }
     }
+
+    flush_project_file_state(edit, g_app, g_host);
 
     g_param_bakes.clear();
     g_presets.clear();

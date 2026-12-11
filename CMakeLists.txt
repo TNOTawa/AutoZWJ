@@ -77,6 +77,7 @@ add_library(AutoZWJ SHARED
     src/adapters/preferences_store.cpp
     src/application/import_service.cpp
     src/application/project_controller.cpp
+    src/core/config_memory.cpp
     src/adapters/project_file_store.cpp
     src/autozwj.rc
     ${CMAKE_BINARY_DIR}/version.rc
@@ -182,6 +183,15 @@ if(AUTOZWJ_BUILD_TESTS)
     )
     target_link_libraries(autozwj_test_generation PRIVATE autozwj_core)
     add_test(NAME autozwj_test_generation COMMAND autozwj_test_generation)
+
+    add_executable(autozwj_test_config_memory
+        tests/test_config_memory.cpp
+        src/core/config_memory.cpp
+    )
+    target_include_directories(autozwj_test_config_memory PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+    )
+    add_test(NAME autozwj_test_config_memory COMMAND autozwj_test_config_memory)
 
     # ---- autozwj_test_font: 简体中文界面字体判定测试（GDI 字形探测） ----
     add_executable(autozwj_test_font

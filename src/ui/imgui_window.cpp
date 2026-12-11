@@ -485,6 +485,9 @@ void imgui_window_show_import_page() {
 
 void imgui_window_hide() {
     save_current_template_data();
+    for (const auto& template_session : g_app.templates) {
+        capture_template_memory(g_app.config_memory, template_session);
+    }
     if (g_host.edit_handle) {
         g_host.edit_handle->call_edit_section_param(nullptr, [](void*, EDIT_SECTION* edit) {
             flush_project_file_state(edit, g_app, g_host);
