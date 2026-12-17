@@ -15,6 +15,7 @@
 #include "generation/generation.h"
 #include "codec/codec.h"
 #include "adapters/menu_registry.h"
+#include "adapters/configuration_defaults_store.h"
 #include "core/preferences.h"
 #include "tools/up/up.h"
 #include <algorithm>
@@ -162,6 +163,9 @@ EXTERN_C __declspec(dllexport) void InitializeConfig(CONFIG_HANDLE* config) {
     if (config && config->app_data_path) {
         menu_registry_load(config->app_data_path);
         preferences_load(config->app_data_path);
+        if (!configuration_defaults_load(config->app_data_path) && g_host.logger) {
+            g_host.logger->warn(g_host.logger, L"AutoZWJ: failed to load configuration defaults");
+        }
         apply_first_run_chinese_ui_font();
     }
 }
@@ -265,6 +269,10 @@ static bool on_generate_from_imgui() {
     }
 
     save_current_template_data();
+    const auto& cfg = g_app.project.config;
+    for (auto& session : g_app.templates) {
+        synchronize_flip_preset(session.presets, cfg.flip_type, cfg.alt_flip);
+    }
 
     uint32_t seed = 0;
     if (!g_app.project.file_path.empty()) {
@@ -278,11 +286,19 @@ static bool on_generate_from_imgui() {
     return ok;
 }
 
+static void on_project_load(PROJECT_FILE*) {
+    // 加载和新建工程时宿主已经切换，不能通过普通关闭路径写回旧窗口。
+    imgui_window_discard_project();
+    reset_project_session(g_app);
+    app_msg_set(AppMsgSeverity::Info, "");
+}
+
 static void on_open_config(EDIT_SECTION* edit) {
     save_current_template_data();
     for (const auto& template_session : g_app.templates) {
         capture_template_memory(g_app.config_memory, template_session);
     }
+    if (imgui_window_is_visible()) flush_project_file_state(edit, g_app, g_host);
     update_scene_from_edit(edit);
     load_project_state_from_project_file(edit, g_app, g_host);
 
@@ -298,6 +314,8 @@ static void on_open_config(EDIT_SECTION* edit) {
         }
     }
 
+    g_app.templates.clear();
+    g_app.current_template_index = 0;
     int sel_num = edit->get_selected_object_num();
     if (sel_num <= 0) {
         flush_project_file_state(edit, g_app, g_host);
@@ -309,8 +327,6 @@ static void on_open_config(EDIT_SECTION* edit) {
         }
         return;
     }
-
-    g_app.templates.clear();
 
     for (int i = 0; i < sel_num; i++) {
         auto obj = edit->get_selected_object(i);
@@ -339,7 +355,6 @@ static void on_open_config(EDIT_SECTION* edit) {
 
         TemplateSession session{std::move(entry), {}, {}, {}};
         session.effects = parse_effect_chain(session.source.chain);
-        restore_template_memory(g_app.config_memory, session);
         g_app.templates.push_back(std::move(session));
     }
 
@@ -354,6 +369,7 @@ static void on_open_config(EDIT_SECTION* edit) {
         return a.source.sf < b.source.sf;
     });
 
+    restore_template_settings(g_app.config_memory, configuration_defaults(), g_app.templates);
     g_app.project.template_alias = g_app.templates[0].source.alias;
     g_app.project.template_layer = g_app.templates[0].source.layer;
     g_app.current_template_index = 0;
@@ -372,14 +388,10 @@ static void on_open_config(EDIT_SECTION* edit) {
 
     flush_project_file_state(edit, g_app, g_host);
 
-    g_param_bakes.clear();
-    g_presets.clear();
-    g_template_effects.clear();
-    g_template_effects_dirty = true;
-    refresh_template_effects();
-    sync_presets_from_config();
-
     if (!g_app.project.has_data) {
+        load_template_data(0);
+        refresh_template_effects();
+        sync_presets_from_config();
         imgui_window_show_import_page();
         return;
     }
@@ -387,6 +399,10 @@ static void on_open_config(EDIT_SECTION* edit) {
 }
 
 static void on_file_drop(EDIT_SECTION* edit, LPCWSTR file) {
+    if (imgui_window_is_visible()) {
+        save_current_template_data();
+        flush_project_file_state(edit, g_app, g_host);
+    }
     update_scene_from_edit(edit);
     load_project_state_from_project_file(edit, g_app, g_host);
     if (select_project(g_app, file)) {
@@ -442,6 +458,7 @@ EXTERN_C __declspec(dllexport) void RegisterPlugin(HOST_APP_TABLE* host) {
     static constexpr wchar_t k_file_drop_filter[] =
         L"RPP/MIDI/UTAU Files\0*.rpp;*.mid;*.midi;*.ust;*.ustx\0";
     host->register_object_menu(s_menu_config.c_str(), on_open_config);
+    host->register_project_load_handler(on_project_load);
     host->register_file_drop_handler(L"[AutoZWJ] RPP/MIDI/UTAU Input", k_file_drop_filter, on_file_drop);
     up_register_menu(host);
 

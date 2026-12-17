@@ -37,6 +37,8 @@ configure_file(
 
 # ---- autozwj_core: SDK-free static library ----
 add_library(autozwj_core STATIC
+    src/core/config_memory.cpp
+    src/core/configuration_settings.cpp
     src/generation/generation.cpp
     src/chain/template_chain.cpp
     src/effect/effect_dict.cpp
@@ -77,7 +79,7 @@ add_library(AutoZWJ SHARED
     src/adapters/preferences_store.cpp
     src/application/import_service.cpp
     src/application/project_controller.cpp
-    src/core/config_memory.cpp
+    src/adapters/configuration_defaults_store.cpp
     src/adapters/project_file_store.cpp
     src/autozwj.rc
     ${CMAKE_BINARY_DIR}/version.rc
@@ -186,12 +188,24 @@ if(AUTOZWJ_BUILD_TESTS)
 
     add_executable(autozwj_test_config_memory
         tests/test_config_memory.cpp
-        src/core/config_memory.cpp
     )
+    target_link_libraries(autozwj_test_config_memory PRIVATE autozwj_core)
     target_include_directories(autozwj_test_config_memory PRIVATE
         ${CMAKE_SOURCE_DIR}/src
     )
     add_test(NAME autozwj_test_config_memory COMMAND autozwj_test_config_memory)
+
+    add_executable(autozwj_test_configuration_settings
+        tests/test_configuration_settings.cpp
+        src/adapters/configuration_defaults_store.cpp
+        src/adapters/project_file_store.cpp
+    )
+    target_include_directories(autozwj_test_configuration_settings PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+        ${CMAKE_SOURCE_DIR}/aviutl2_sdk/include/aviutl2_sdk
+    )
+    target_link_libraries(autozwj_test_configuration_settings PRIVATE autozwj_core)
+    add_test(NAME autozwj_test_configuration_settings COMMAND autozwj_test_configuration_settings)
 
     # ---- autozwj_test_font: 简体中文界面字体判定测试（GDI 字形探测） ----
     add_executable(autozwj_test_font

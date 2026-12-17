@@ -9,4 +9,5 @@ struct AppState {
     std::vector<TemplateSession> templates;
     int current_template_index = 0;
     SessionConfigMemory config_memory;
+    bool project_state_loaded = false;
 };

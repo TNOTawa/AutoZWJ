@@ -483,7 +483,19 @@ void imgui_window_show_import_page() {
     render_frame();
 }
 
+void imgui_window_discard_project() {
+    g_visible = false;
+    if (g_imgui_hwnd) ShowWindow(g_imgui_hwnd, SW_HIDE);
+    g_template_effects.clear();
+    g_param_bakes.clear();
+    g_presets.clear();
+    g_template_effects_dirty = true;
+    g_highlight_timer = 0;
+    g_highlight_param_id.clear();
+}
+
 void imgui_window_hide() {
+    if (!g_visible) return;
     save_current_template_data();
     for (const auto& template_session : g_app.templates) {
         capture_template_memory(g_app.config_memory, template_session);

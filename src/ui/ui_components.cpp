@@ -9,6 +9,7 @@
 #include "chain/template_chain.h"
 #include "tools/tempo/tempo_apply.h"
 #include "adapters/menu_registry.h"
+#include "adapters/configuration_defaults_store.h"
 #include <algorithm>
 #include <sstream>
 
@@ -1020,6 +1021,19 @@ void render_config_panel() {
         }
 
         cfg.mapping_strategy = strategy_idx + 1;
+    }
+
+    ImGui::Spacing();
+    if (ImGui::Button(tr(u8"设为常规配置默认值"))) {
+        auto defaults = configuration_defaults();
+        defaults.has_regular_config = true;
+        defaults.regular_config = cfg;
+        if (configuration_defaults_save(defaults)) {
+            app_msg_set(AppMsgSeverity::Success, tr_str(u8"已保存常规配置默认值"));
+        } else if (g_host.logger) {
+            g_host.logger->error(g_host.logger,
+                utf8_to_wide("AutoZWJ: " + tr_str(u8"保存常规配置默认值失败")).c_str());
+        }
     }
 }
 

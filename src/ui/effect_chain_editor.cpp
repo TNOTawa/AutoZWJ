@@ -4,6 +4,8 @@
 #include "imgui_internal.h"
 #include "ui/ui_config.h"
 #include "plugin.h"
+#include "adapters/configuration_defaults_store.h"
+#include "core/app_message.h"
 #include "chain/template_chain.h"
 #include "effect/effect_dict.h"
 #include "chain/motion_value.h"
@@ -99,34 +101,8 @@ void refresh_template_effects() {
 }
 
 void sync_presets_from_config() {
-    OutputConfig& cfg = g_app.project.config;
-
-    std::map<std::string, int> saved_positions;
-    for (const auto& p : g_presets) {
-        if (p.active) {
-            saved_positions[p.display_name] = p.position;
-        }
-    }
-
-    g_presets.clear();
-
-    if (cfg.alt_flip && cfg.flip_type != FLIP_NONE) {
-        PresetEntry preset;
-        switch (cfg.flip_type) {
-            case FLIP_HORIZONTAL: preset.display_name = tr_str(u8"左右翻转"); break;
-            case FLIP_VERTICAL:   preset.display_name = tr_str(u8"上下翻转"); break;
-            case FLIP_CW:         preset.display_name = tr_str(u8"顺时针旋转"); break;
-            case FLIP_CCW:        preset.display_name = tr_str(u8"逆时针旋转"); break;
-            default:              preset.display_name = tr_str(u8"翻转"); break;
-        }
-        preset.effect_block = "";
-        preset.highlight_target = "flip_config";
-
-        auto it = saved_positions.find(preset.display_name);
-        preset.position = (it != saved_positions.end()) ? it->second : -1;
-        preset.active = true;
-        g_presets.push_back(preset);
-    }
+    const auto& cfg = g_app.project.config;
+    synchronize_flip_preset(g_presets, cfg.flip_type, cfg.alt_flip);
 }
 
 static bool is_hidden_param(const std::string& name) {
@@ -408,6 +384,7 @@ void render_effect_chain_panel() {
         }
         load_template_data(g_app.current_template_index);
         refresh_template_effects();
+        sync_presets_from_config();
     }
 
     // ---- 全部展开 / 全部收起 + 已勾选计数（同一行） ----
@@ -420,6 +397,19 @@ void render_effect_chain_panel() {
     if (total > 0) {
         ImGui::SameLine();
         ImGui::TextDisabled(tr(u8"已勾选 %d 个参数"), total);
+    }
+    ImGui::Spacing();
+
+    if (ImGui::Button(tr(u8"设为效果链默认值"))) {
+        save_current_template_data();
+        auto defaults = configuration_defaults();
+        save_effect_defaults(defaults, g_app.templates);
+        if (configuration_defaults_save(defaults)) {
+            app_msg_set(AppMsgSeverity::Success, tr_str(u8"已保存效果链默认值"));
+        } else if (g_host.logger) {
+            g_host.logger->error(g_host.logger,
+                utf8_to_wide("AutoZWJ: " + tr_str(u8"保存效果链默认值失败")).c_str());
+        }
     }
     ImGui::Spacing();
 
@@ -490,12 +480,12 @@ void render_effect_chain_panel() {
             if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_None)) {
                 int payload = item.preset_index;
                 ImGui::SetDragDropPayload("PRESET_REORDER", &payload, sizeof(int));
-                ImGui::Text("%s", preset.display_name.c_str());
+                ImGui::Text("%s", tr(preset.display_name.c_str()));
                 ImGui::EndDragDropSource();
             }
             ImGui::SameLine();
 
-            std::string label = preset.display_name + "##preset" + std::to_string(item.preset_index);
+            std::string label = tr_str(preset.display_name.c_str()) + "##preset" + std::to_string(item.preset_index);
             ImGui::PushStyleColor(ImGuiCol_Header, UI::COL_BG_ELEVATED);
             ImGui::PushStyleColor(ImGuiCol_HeaderHovered, UI::COL_BG_SURFACE_HOVER);
             ImGui::PushStyleColor(ImGuiCol_HeaderActive, UI::COL_BG_SURFACE_ACTIVE);

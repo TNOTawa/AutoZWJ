@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoZWJ · 配置记忆实测表</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f7;color:#152c36;font:15px/1.65 "Microsoft YaHei UI",sans-serif}
+main{max-width:1320px;margin:auto;padding:30px 3% 64px}h1{font-size:29px;letter-spacing:.03em;margin:0 0 10px}
+header{border-left:5px solid #087b72;padding-left:18px}p{margin:6px 0}small,footer{color:#44616b}
+section{margin:20px 0 0;background:white;border:1px solid #cedde1;border-radius:12px;overflow:hidden}
+nav,aside{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 18px}
+nav{background:#153743;color:white;position:sticky;top:0;z-index:1;border-radius:10px;margin-top:20px}
+progress{accent-color:#44d6b7;width:135px}button,input,select,textarea{font:inherit;color:inherit;background:white;border:1px solid #b9ccd2;border-radius:7px;padding:7px}
+button{color:#123d42;cursor:pointer;font-weight:600;border:none;background:#9cf2d8;padding:7px 18px}
+nav select{color:#153743;margin-left:auto}aside{background:#fff}input{width:240px;max-width:100%}
+table{width:100%;border-collapse:collapse;text-align:left;table-layout:fixed}td,th{padding:14px;vertical-align:top;border-bottom:1px solid #dce5e8;overflow-wrap:anywhere}
+th{background:#e6edef;font-size:14px}td:first-child{font-weight:600;color:#0b6c65}td b{display:block;font:600 13px/1.6 monospace;color:#53717d}
+textarea,td select{width:100%;resize:vertical}td select{min-width:78px}tr[data-state="通过"]{background:#effaf5}tr[data-state="失败"]{background:#fff0eb}tr[data-state="跳过"]{color:#687b85}
+footer{margin-top:14px}code{overflow-wrap:anywhere}.wrap{overflow:auto}table{min-width:880px}
+@media print{nav,button{display:none}body,main{padding:0;background:white;font-size:11px}table{min-width:0}td,th{padding:5px}tr{break-inside:avoid}}
+</style>
+<main>
+<header><small>AutoZWJ　/　AviUtl2　·　本地 Release 测试版</small><h1>配置记忆与全局默认值实测表</h1>
+<p>先用真实工程的副本 A。准备一份至少有两条非空轨的 RPP，另备两个带相同效果的物件 X、Y。选一个能直观看出差别的数值参数，例如模糊强度。</p>
+<p>测试会更改全局默认值。若已有自用设置，请先退出宿主，备份应用数据目录中的 <code>AutoZWJ.configuration-defaults.bin</code>，测试结束后退出宿主再还原。保留原插件以便切回。</p>
+</header>
+<nav><strong id="count" aria-live="polite"></strong><progress id="bar"></progress><span id="stats"></span>
+<select id="filter" aria-label="筛选结果"><option>全部</option><option>待测</option><option>失败</option><option>通过</option><option>跳过</option></select>
+<button id="download">导出 CSV</button></nav>
+<section>
+<aside><label>AviUtl2 版本　<input id="host" placeholder="填写宿主版本"></label><label>测试环境　<input id="env" placeholder="帧率、文件类型、界面语言"></label><small id="save"></small></aside>
+<div class="wrap"><table><colgroup><col style="width:14%"><col style="width:31%"><col style="width:27%"><col style="width:11%"><col style="width:17%"></colgroup>
+<thead><tr><th>测试项</th><th>操作步骤</th><th>预期结果</th><th>结果</th><th>实际表现 / 备注</th></tr></thead>
+<tbody id="rows"></tbody></table></div>
+</section>
+<footer>按编号顺序操作。第 01–10 项覆盖主要流程，第 11–15 项覆盖边界情况。失败时记录物件、实际值和复现步骤，导出后可用 Excel 打开。页面离线运行，切换浏览器或移动文件前请先导出。</footer>
+</main>
+<script>
+const cases=[
+["常规默认值","A 中打开 X，加载 RPP，设基准时间 +1.25 秒、拉伸到固定值 37 帧、交替翻转为左右翻转。点「设为常规配置默认值」。","结果栏提示保存成功。关窗重开，固定帧数仍为 37，偏移仍为 +1.25 秒。"],
+["效果链默认值","X 中将固定帧数改成 48。勾选模糊参数填 12，将左右翻转卡片拖至模糊之前。只点「设为效果链默认值」。","结果栏提示效果链保存成功。工程当前为 48 帧。稍后用 B 验证常规默认值仍为 37。"],
+["物件记忆","在 X 将 12 改为 26，只选第 2 轨。关窗后打开从未配置过的 Y，再回 X。不要再点保存默认值按钮。","Y 首次为 12，X 仍为 26。两者都是 48 帧，均只选第 2 轨。"],
+["取消勾选","Y 取消所有 bake，关窗后重开 Y，再回 X。","Y 仍无已勾选参数，X 仍为 26。"],
+["同源工程隔离","关窗并保存 A。重开 X，将值临时改为 31，保持窗口打开。新建 B，使用不同帧率，拖入同一份 RPP，选择同效果的新物件。","旧窗口随工程切换关闭。B 使用 37 帧、参数 12，翻转位置正确。轨道初始全不选，偏移为 0，帧率跟随 B。"],
+["反向隔离","B 只选第 1 轨，参数改成 42，固定帧数改成 55。关闭插件窗口并保存 B，再加载 A，打开 X。","A 恢复 48 帧和 +1.25 秒。轨道未勾选，参数按默认值恢复为 12。不会继承 42 或之前临时的 31。"],
+["独立更新常规值","在 A 将固定帧数改成 39，模糊暂改为 29。只点「设为常规配置默认值」，关窗后退出宿主。","常规默认值保存成功。下一项应只看到帧数变化。"],
+["重启恢复","重启 AviUtl2，新建 C。先选模板打开配置，再从导入页选择同一 RPP。","常规默认值为 39 帧，模糊为 12，翻转卡片在模糊之前，基准时间 0。"],
+["已有工程优先","重新打开保存的 B，查看对应物件。","B 保留自己的 55 帧。效果链恢复全局值 12，临时轨道勾选已清空。"],
+["生成检查","在 B 选择节奏较疏的短轨，确认输出位置有空层，点击「确定」。对照时间轴检查前几个物件。","生成使用该轨道、固定时长 55 帧和模糊值 12。交替翻转位置正确，模板原件未被改写。"],
+["切换翻转","把左右翻转卡片拖到另一位置，切到上下翻转，再切回。关闭交替翻转并重新开启。","左右翻转位置始终能恢复，同一时刻最多显示一张翻转卡片。"],
+["多个模板","按层号和起始帧顺序给两个模板分别填 11 和 22，保存效果链默认值。另选三个从未配置的同效果物件。","前两个按顺序得到 11 和 22，第三个保留自身参数。单独重开第二个仍是 22。"],
+["同名与缺项","单选一个带两次同名效果的物件，分别填 8、16，保存效果链默认值。再打开仅有一次该效果的新物件和没有该效果的新物件。","只有一次时匹配 8，缺失项跳过，无错误弹窗或错写其他效果。"],
+["运动与表达式","在一个运动参数上设置起点表达式和终点数值，保存效果链默认值。新选同效果、不同曲线的物件，检查并生成。","两处输入均恢复，表达式按音符求值，目标物件的运动方法和曲线保留。"],
+["关闭后切换","关闭配置窗口，再新建工程，拖入另一份 MIDI，选中新模板。核对后切回 B。","轨道、工程历史和偏移各自独立。B 仍为 55 帧，未带入 MIDI 的轨道。"]
+];
+const $=id=>document.getElementById(id), key="autozwj-config-qa-20261218-v1";
+let data={};try{data=JSON.parse(localStorage.getItem(key))||{}}catch{}
+$("host").value=data.host||"";$("env").value=data.env||"";
+const rows=cases.map(([name,action,expect],i)=>{
+const tr=$("rows").insertRow(), id=String(i+1).padStart(2,"0");
+const label=tr.insertCell(), n=document.createElement("b");n.textContent=id;label.append(n,name);
+tr.insertCell().textContent=action;tr.insertCell().textContent=expect;
+const status=document.createElement("select");status.setAttribute("aria-label",name+"结果");
+for(const x of ["待测","通过","失败","跳过"])status.add(new Option(x,x));
+const note=document.createElement("textarea");note.rows=2;note.setAttribute("aria-label",name+"备注");
+status.value=data[i]?.[0]||"待测";note.value=data[i]?.[1]||"";
+tr.insertCell().append(status);tr.insertCell().append(note);return {tr,status,note,id}
+});
+function update(){
+let totals={"待测":0,"通过":0,"失败":0,"跳过":0};
+data.host=$("host").value;data.env=$("env").value;
+rows.forEach(({tr,status,note},i)=>{const s=status.value;totals[s]++;tr.dataset.state=s;
+tr.hidden=$("filter").value!=="全部"&&$("filter").value!==s;data[i]=[s,note.value]});
+$("bar").max=cases.length;$("bar").value=cases.length-totals.待测;
+$("count").textContent="已记录 "+$("bar").value+" / "+cases.length;
+$("stats").textContent="通过 "+totals.通过+"　失败 "+totals.失败+"　跳过 "+totals.跳过;
+try{localStorage.setItem(key,JSON.stringify(data));$("save").textContent="已保存到当前浏览器"}catch{$("save").textContent="浏览器未保存，请及时导出"}
+}
+document.addEventListener("input",update);document.addEventListener("change",update);update();
+$("download").onclick=()=>{
+const csv=[["编号","测试项","步骤","预期","结果","备注","宿主版本","环境"],...rows.map(({id},i)=>[id,...cases[i],...data[i],data.host,data.env])];
+const quote=x=>'"'+(/^\s*[=+@-]/.test(x)?"'":"")+x.replaceAll('"','""')+'"';
+const url=URL.createObjectURL(new Blob(["\uFEFF"+csv.map(row=>row.map(quote).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));
+const a=document.createElement("a");a.href=url;a.download="AutoZWJ-配置实测.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)
+};
+</script>
+</html>

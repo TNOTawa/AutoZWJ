@@ -1,4 +1,5 @@
 #include "project_file_store.h"
+#include "configuration_defaults_store.h"
 #include "application/project_controller.h"
 #include "codec/codec.h"
 #include <string>
@@ -68,19 +69,30 @@ void save_config_to_project_file(const OutputConfig& cfg, const AppState& app, c
     host.edit_handle->call_edit_section_param(&ctx, save_project_state_callback);
 }
 
-void load_project_state_from_project_file(EDIT_SECTION* edit, AppState& app, const HostContext& host) {
-    if (!edit) return;
-    auto* pf = edit->get_project_file(host.edit_handle);
-    if (!pf) return;
+void reset_project_session(AppState& app) {
+    app = AppState{};
+    g_project_state_dirty = false;
+}
 
+void load_project_state_from_project_file(EDIT_SECTION* edit, AppState& app, const HostContext& host) {
     g_project_state_dirty = false;
     app.project = ProjectState{};
+    app.project_state_loaded = false;
+    auto& cfg = app.project.config;
+    const auto& defaults = configuration_defaults();
+    if (defaults.has_regular_config) {
+        cfg = defaults.regular_config;
+        app.project.fixed_duration_frames_initialized = true;
+    }
+    cfg.base_time_sec = 0.0;
+    cfg.fps_num = app.scene.valid ? app.scene.rate : OutputConfig{}.fps_num;
+    cfg.fps_den = app.scene.valid ? app.scene.scale : OutputConfig{}.fps_den;
 
-    OutputConfig& cfg = app.project.config;
-    auto     val = pf->get_param_string("rppinexo.fps_num");
-    if (val) cfg.fps_num = std::atoi(val);
-    val = pf->get_param_string("rppinexo.fps_den");
-    if (val) cfg.fps_den = std::atoi(val);
+    auto* pf = edit ? edit->get_project_file(host.edit_handle) : nullptr;
+    if (!pf) return;
+    app.project_state_loaded = true;
+    // 已有工程逐项覆盖全局默认值，旧工程中未保存的字段保留默认值。
+    LPCSTR val;
     val = pf->get_param_string("rppinexo.alt_flip");
     if (val) cfg.alt_flip = (std::atoi(val) != 0);
     val = pf->get_param_string("rppinexo.flip_type");
@@ -161,7 +173,7 @@ void save_project_file_path_and_history(EDIT_SECTION* edit, const AppState& app,
 }
 
 void flush_project_file_state(EDIT_SECTION* edit, const AppState& app, const HostContext& host) {
-    if (!edit) return;
+    if (!edit || !app.project_state_loaded) return;
     auto* pf = edit->get_project_file(host.edit_handle);
     if (!pf) return;
     save_project_config(pf, app.project.config, app,
