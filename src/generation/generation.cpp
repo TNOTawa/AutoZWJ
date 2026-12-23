@@ -26,6 +26,31 @@ static std::vector<int> generate_shuffled_order(int pool_size, uint32_t seed) {
 #include <map>
 #include <unordered_map>
 
+struct Trigger {
+    int index = 0;
+    int interval = 0;
+};
+
+// Build the musical clock before filtering, splitting or mapping template objects.
+// Source items in a track can span several sections and need not be in time order.
+static std::map<int, Trigger> track_triggers(const ObjDict& notes, size_t begin, size_t end,
+                                             const OutputConfig& config, double fps) {
+    std::map<int, Trigger> timeline;
+    for (size_t k = begin; k < end; ++k) {
+        if (notes.pos[k] < -0.5) continue;
+        const double fp = (notes.pos[k] + config.base_time_sec) * fps + 1.0;
+        if (fp < 0) continue;
+        const int frame = std::max(1, static_cast<int>(frame_round(fp, config.use_round_up)));
+        timeline.try_emplace(frame);
+    }
+    int index = 0;
+    for (auto it = timeline.begin(); it != timeline.end(); ++it) {
+        const auto next = std::next(it);
+        it->second = {++index, next == timeline.end() ? 0 : next->first - it->first};
+    }
+    return timeline;
+}
+
 struct ItemInterval {
     size_t idx;
     double pos_sec;
@@ -40,6 +65,7 @@ struct ItemInterval {
     int chord_count = 1;
     bool hold_last_frame = false;
     bool hold_last_prefix = false;
+    Trigger trigger{};
 };
 
 static int pick_template_index(int item_count_global, int chord_index, int pool_size,
@@ -394,6 +420,8 @@ static std::unordered_map<std::string, double> build_item_vars(
     vars["global.height"]     = static_cast<double>(scene.height);
     vars["global.item_count"] = static_cast<double>(total_items);
 
+    vars["trigger.index"] = interval.trigger.index;
+    vars["trigger.interval"] = interval.trigger.interval;
     vars["chord.index"] = static_cast<double>(interval.chord_index);
     vars["chord.count"] = static_cast<double>(interval.chord_count);
 
@@ -590,6 +618,10 @@ static int assign_sequence_root(double obj_fp, double bf, int layer_span,
     return root;
 }
 
+static bool needs_curve(const TemplateEntry& tpl, const ItemInterval& item) {
+    return tpl.ef > tpl.sf && tpl.ef - static_cast<int>(tpl.sf) != item.ef - item.sf;
+}
+
 static void emit_animation_sequence(
     const ItemInterval& group,
     std::span<const TemplateSession> templates,
@@ -599,6 +631,7 @@ static void emit_animation_sequence(
     const SceneInfo& scene,
     int item_count_global,
     int flip_count_global,
+    bool convert_curves,
     int total_items,
     double track_pitch_min,
     double track_pitch_max,
@@ -684,6 +717,8 @@ static void emit_animation_sequence(
 
         GeneratedObject go;
         go.layer = use_layer;
+        if (convert_curves && !config.animation_sequence_allow_stretch && needs_curve(tpl.source, child))
+            go.curve_template = static_cast<int>(tpl_idx);
         go.sf = child.sf;
         go.ef = child.ef;
         go.alias_chain = alias.str();
@@ -717,7 +752,9 @@ GenerationResult generate(const GenerationInput& in) {
 
     auto& objdict = in.objdict;
     auto& tracks = in.tracks;
-    auto& config = in.config;
+    const auto& config = in.config;
+    const int sync_mode = config.effective_sync_mode(in.legacy);
+    const bool convert_curves = !in.legacy && config.convert_curves;
     int base = in.base_layer;
 
     double fps = (double)config.fps_num / (double)config.fps_den;
@@ -766,6 +803,7 @@ GenerationResult generate(const GenerationInput& in) {
         for (size_t j = item_start + 1; j < objdict.pos.size(); j++)
             if (objdict.pos[j] == -1.0) { track_end = j; break; }
 
+        const auto triggers = track_triggers(objdict, item_start, track_end, config, fps);
         int prev_count = item_count_global;
 
         size_t seg_start = item_start;
@@ -795,7 +833,7 @@ GenerationResult generate(const GenerationInput& in) {
                         // 拉伸到下一音符时，必须跳过同一输出帧内的和弦音符，
                         // 否则同一和弦中只有最后一个音符会真正拉伸。
                         double next_stretch_fp = next_fp;
-                        if (config.sync_mode == SYNC_MODE_NEXT && next_stretch_fp > 0) {
+                        if (sync_mode == SYNC_MODE_NEXT && next_stretch_fp > 0) {
                             next_stretch_fp = -1;
                             for (size_t next = k + 1; next < i; next++) {
                                 if (objdict.pos[next] <= -0.5) break;
@@ -811,7 +849,7 @@ GenerationResult generate(const GenerationInput& in) {
 
                         double bf = obj_fp + obj_fl - 1;
 
-                        bool stretch_next = (config.sync_mode == SYNC_MODE_NEXT);
+                        bool stretch_next = (sync_mode == SYNC_MODE_NEXT);
                         if (stretch_next && next_stretch_fp > 0) {
                             double rounded_bf = frame_round(bf, config.use_round_up);
                             double rounded_next = frame_round(next_stretch_fp, config.use_round_up);
@@ -819,7 +857,7 @@ GenerationResult generate(const GenerationInput& in) {
                         }
 
                         int ef;
-                        bool use_fixed = (config.sync_mode == SYNC_MODE_FIXED || config.sync_mode == SYNC_MODE_GAP_FIXED);
+                        bool use_fixed = (sync_mode == SYNC_MODE_FIXED || sync_mode == SYNC_MODE_GAP_FIXED);
                         if (use_fixed) {
                             ef = sf + config.fixed_duration_frames - 1;
                         } else {
@@ -827,7 +865,7 @@ GenerationResult generate(const GenerationInput& in) {
                             if (ef <= sf) ef = sf + 1;
                             // 相邻音符：仅在输出帧域存在恰好 1 帧缝隙时补平（ef = next_sf - 2 时），
                             // 避免向上取整下把亚帧缝误判为 1 帧缝造成重叠
-                            if (next_fp > 0 && config.sync_mode != SYNC_MODE_NEXT) {
+                            if (next_fp > 0 && sync_mode != SYNC_MODE_NEXT) {
                                 int next_sf = (int)frame_round(next_fp, config.use_round_up);
                                 if (next_sf < 1) next_sf = 1;
                                 if (next_sf - ef == 2) ef = next_sf - 1;
@@ -843,6 +881,7 @@ GenerationResult generate(const GenerationInput& in) {
 
                         intervals.push_back({k, pos_sec, obj_fp, bf, pitch, sf, ef,
                             objdict.loop[k], objdict.playrate[k], objdict.soffs[k], fileidx, file_path});
+                        intervals.back().trigger = triggers.at(sf);
                     }
 
                     if (config.track_filter_mode == 0) {
@@ -861,7 +900,7 @@ GenerationResult generate(const GenerationInput& in) {
                         for (auto& iv : intervals) { iv.chord_index = 1; iv.chord_count = 1; }
                     }
 
-                    if (config.sync_mode == SYNC_MODE_STRETCH_HOLD_LAST) {
+                    if (sync_mode == SYNC_MODE_STRETCH_HOLD_LAST) {
                         std::vector<ItemInterval> expanded;
                         expanded.reserve(intervals.size() * 2);
                         const int fixed_frames = std::max(1, config.fixed_duration_frames);
@@ -928,7 +967,7 @@ GenerationResult generate(const GenerationInput& in) {
                     }
                     if (track_pitch_max < 0) { track_pitch_min = 0; track_pitch_max = 0; }
 
-                    bool is_gap_only = (config.sync_mode == SYNC_MODE_GAP || config.sync_mode == SYNC_MODE_GAP_FIXED);
+                    bool is_gap_only = (sync_mode == SYNC_MODE_GAP || sync_mode == SYNC_MODE_GAP_FIXED);
                     if (is_gap_only) {
                         std::vector<ItemInterval> gaps;
                         for (size_t g = 0; g + 1 < intervals.size(); g++) {
@@ -936,7 +975,7 @@ GenerationResult generate(const GenerationInput& in) {
                             int gap_ef = intervals[g + 1].sf - 1;
                             if (gap_ef >= gap_sf) {
                                 int gap_ef_final;
-                                if (config.sync_mode == SYNC_MODE_GAP_FIXED) {
+                                if (sync_mode == SYNC_MODE_GAP_FIXED) {
                                     gap_ef_final = gap_sf + config.fixed_duration_frames - 1;
                                     if (gap_ef_final > gap_ef) gap_ef_final = gap_ef;
                                 } else {
@@ -946,6 +985,7 @@ GenerationResult generate(const GenerationInput& in) {
                                     (gap_sf - 1.0) / fps,
                                     (double)gap_sf, (double)gap_ef_final, -999.0,
                                     gap_sf, gap_ef_final, 0, 1.0, 0.0, -1, ""});
+                                gaps.back().trigger = intervals[g].trigger;
                             }
                         }
                         intervals = std::move(gaps);
@@ -988,6 +1028,7 @@ GenerationResult generate(const GenerationInput& in) {
 
                     for (size_t iv_idx = 0; iv_idx < intervals.size(); iv_idx++) {
                         auto& iv = intervals[iv_idx];
+                        const int flip_index = in.legacy ? flip_count_global : iv.trigger.index - 1;
 
                         if (iv.sf == bpos_global)
                             bfidx_global--;
@@ -1023,7 +1064,7 @@ GenerationResult generate(const GenerationInput& in) {
 
                             emit_animation_sequence(
                                 iv, in.templates, objdict, config, tracks[ti], in.scene,
-                                item_count_global, flip_count_global, total_items,
+                                item_count_global, flip_index, convert_curves, total_items,
                                 track_pitch_min, track_pitch_max,
                                 root_layer, is_gap_only, layer_item_counts, specs, warnings);
                             if (!iv.hold_last_prefix) {
@@ -1059,7 +1100,7 @@ GenerationResult generate(const GenerationInput& in) {
                         int use_layer;
 
                         if (config.flip_counter_mode == 0) {
-                            int flip_count = flip_count_global;
+                            int flip_count = flip_index;
                             if (config.alt_flip && config.flip_type != 0) {
                                 PresetEntry p;
                                 p.effect_block = build_flip_block(config.flip_type, flip_count);
@@ -1157,6 +1198,8 @@ GenerationResult generate(const GenerationInput& in) {
 
                         GeneratedObject go;
                         go.layer = use_layer;
+                        if (convert_curves && needs_curve(in.templates[tpl_idx].source, iv))
+                            go.curve_template = tpl_idx;
                         go.sf = iv.sf;
                         go.ef = iv.ef;
                         go.alias_chain = alias.str();
@@ -1192,7 +1235,7 @@ GenerationResult generate(const GenerationInput& in) {
             }
         }
 
-        if (item_count_global > prev_count)
+        if (!in.legacy || item_count_global > prev_count)
             item_start = track_end + 1;
         else
             item_start = track_end;

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(AutoZWJ VERSION 0.3.3 LANGUAGES CXX)
+project(AutoZWJ VERSION 0.3.4 LANGUAGES CXX)
 
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -77,6 +77,7 @@ add_library(AutoZWJ SHARED
     src/tools/up/up.cpp
     src/adapters/menu_registry.cpp
     src/adapters/preferences_store.cpp
+    src/adapters/motion_curves.cpp
     src/application/import_service.cpp
     src/application/project_controller.cpp
     src/adapters/configuration_defaults_store.cpp
@@ -185,6 +186,17 @@ if(AUTOZWJ_BUILD_TESTS)
     )
     target_link_libraries(autozwj_test_generation PRIVATE autozwj_core)
     add_test(NAME autozwj_test_generation COMMAND autozwj_test_generation)
+
+    add_executable(autozwj_test_motion_curves
+        tests/test_motion_curves.cpp
+        src/adapters/motion_curves.cpp
+    )
+    target_include_directories(autozwj_test_motion_curves PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+        ${CMAKE_SOURCE_DIR}/aviutl2_sdk/include/aviutl2_sdk
+    )
+    target_link_libraries(autozwj_test_motion_curves PRIVATE autozwj_core)
+    add_test(NAME autozwj_test_motion_curves COMMAND autozwj_test_motion_curves)
 
     add_executable(autozwj_test_config_memory
         tests/test_config_memory.cpp

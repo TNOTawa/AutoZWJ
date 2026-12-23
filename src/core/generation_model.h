@@ -37,6 +37,8 @@ struct GeneratedObject {
     std::string name_text;
     int name_index = 0;
     int name_sub_index = 0;
+    // Only objects whose original motion needs retiming refer to a source template.
+    int curve_template = -1;
 };
 
 struct TemplateSession {

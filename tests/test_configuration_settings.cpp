@@ -86,6 +86,7 @@ static ConfigurationDefaults make_defaults() {
     defaults.regular_config.flip_type = FLIP_HORIZONTAL;
     defaults.regular_config.flip_counter_mode = 1;
     defaults.regular_config.use_round_up = false;
+    defaults.regular_config.convert_curves = false;
     defaults.regular_config.clipping = 17;
     defaults.regular_config.is_ex_set = 2;
     defaults.regular_config.sync_mode = SYNC_MODE_STRETCH_HOLD_LAST;
@@ -123,6 +124,14 @@ static void test_configuration_defaults_round_trip_and_reject_corruption() {
     check(serialize_configuration_defaults(decoded) == bytes,
           "configuration defaults should preserve all fields in a round trip");
 
+    check(!decoded.regular_config.convert_curves, "disabled conversion survives default settings");
+    auto old_bytes = serialize_configuration_defaults(ConfigurationDefaults{});
+    old_bytes[4] = 1;
+    // v1 lacks the flag immediately before has_effect_chain and the empty effect count.
+    old_bytes.erase(old_bytes.size() - 6, 1);
+    check(deserialize_configuration_defaults(old_bytes, decoded) && decoded.regular_config.convert_curves,
+          "v1 defaults enable motion conversion");
+
     ConfigurationDefaults unchanged = make_defaults();
     const std::string original = serialize_configuration_defaults(unchanged);
     check(!deserialize_configuration_defaults(std::string_view(bytes).substr(0, bytes.size() - 1), unchanged),
@@ -131,7 +140,7 @@ static void test_configuration_defaults_round_trip_and_reject_corruption() {
           "failed decoding should not partially modify the output object");
 
     std::string unsupported_version = bytes;
-    unsupported_version[4] = static_cast<char>(2);
+    unsupported_version[4] = static_cast<char>(3);
     check(!deserialize_configuration_defaults(unsupported_version, unchanged),
           "unsupported configuration data versions should be rejected");
 }

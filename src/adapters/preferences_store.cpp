@@ -22,6 +22,7 @@ void preferences_load(const std::wstring& app_data_dir) {
     if (g_ini_path.back() != L'\\') g_ini_path += L'\\';
     g_ini_path += L"AutoZWJ.preferences.ini";
 
+    g_preferences.legacy_generation = read_int(L"legacy_generation", 0) != 0;
     wchar_t xmidi[64] = {};
     GetPrivateProfileStringW(L"preferences", L"parse_rpp_xmidi_notes", L"", xmidi, 64, g_ini_path.c_str());
     if (xmidi[0]) {
@@ -55,6 +56,7 @@ void preferences_save() {
         WritePrivateProfileStringW(L"preferences", key, value.c_str(), g_ini_path.c_str());
     };
     put(L"parse_rpp_xmidi_notes", g_preferences.parse_rpp_xmidi_notes ? L"1" : L"0");
+    put(L"legacy_generation", g_preferences.legacy_generation ? L"1" : L"0");
     put(L"window_width", std::to_wstring(g_preferences.window_width));
     put(L"window_height", std::to_wstring(g_preferences.window_height));
     put(L"font_name", g_preferences.font_name);

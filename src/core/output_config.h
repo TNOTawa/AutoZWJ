@@ -34,6 +34,7 @@ struct OutputConfig {
     int sync_mode = SYNC_MODE_NEXT;
     int fixed_duration_frames = 30;
     bool stretch_hold_last_to_next = true;
+    bool convert_curves = true;
     int layer_strategy = 0;
     bool reverse_layer_order = false;
     int track_filter_mode = 0;
@@ -45,4 +46,10 @@ struct OutputConfig {
     bool animation_sequence_allow_stretch = true;
 
     double base_time_sec = 0.0;
+
+    int effective_sync_mode(bool legacy) const {
+        if (!legacy && sync_mode == SYNC_MODE_STRETCH_HOLD_LAST)
+            return stretch_hold_last_to_next ? SYNC_MODE_NEXT : SYNC_MODE_NOTE;
+        return sync_mode;
+    }
 };

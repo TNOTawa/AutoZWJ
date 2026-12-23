@@ -185,6 +185,10 @@ static void render_var_picker_button(const char* id, std::string& target_value) 
         var_item("note.pitch_min",    "$note.pitch_min$");
         var_item("note.pitch_max",    "$note.pitch_max$");
         var_item("note.bpm",          "$note.bpm$");
+
+        ImGui::TextColored(UI::COL_TEXT_PRIMARY, "trigger.*");
+        var_item("trigger.index",    "$trigger.index$");
+        var_item("trigger.interval", "$trigger.interval$");
         ImGui::Separator();
         ImGui::TextColored(UI::COL_TEXT_PRIMARY, "item.*");
         var_item("item.position", "$item.position$");

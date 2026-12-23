@@ -15,6 +15,7 @@
 #include "generation/generation.h"
 #include "codec/codec.h"
 #include "adapters/menu_registry.h"
+#include "adapters/motion_curves.h"
 #include "adapters/configuration_defaults_store.h"
 #include "core/preferences.h"
 #include "tools/up/up.h"
@@ -161,6 +162,7 @@ EXTERN_C __declspec(dllexport) void InitializeConfig(CONFIG_HANDLE* config) {
     scan_plugin_language_sections();
     i18n_set_host_lang_detector(detect_aviutl2_lang);
     if (config && config->app_data_path) {
+        motion::install_script(config->app_data_path, g_host.logger);
         menu_registry_load(config->app_data_path);
         preferences_load(config->app_data_path);
         if (!configuration_defaults_load(config->app_data_path) && g_host.logger) {
@@ -196,29 +198,17 @@ static void update_scene_from_edit(EDIT_SECTION* edit) {
 }
 
 struct GenCallState {
-    uint32_t seed;
-    bool any_created = false;
+    GenerationResult result;
+    size_t created = 0;
 };
 
 static void gen_edit_callback(void* param, EDIT_SECTION* edit) {
-    auto* cs = static_cast<GenCallState*>(param);
-    update_scene_from_edit(edit);
-
-    GenerationInput in{
-        g_app.project.objdict,
-        g_app.project.tracks,
-        g_app.project.config,
-        g_app.templates,
-        g_app.scene,
-        g_app.project.template_layer + 1,
-        cs->seed
-    };
-
-    auto result = generate(in);
-
+    auto& state = *static_cast<GenCallState*>(param);
+    auto& result = state.result;
     for (auto& s : result.objects) {
         auto obj = edit->create_object_from_alias(s.alias_chain.c_str(), s.layer, s.sf - 1, s.ef - s.sf);
         if (obj) {
+            ++state.created;
             std::wstring nm;
             switch (s.name_kind) {
                 case ObjNameKind::FilePath:
@@ -238,22 +228,6 @@ static void gen_edit_callback(void* param, EDIT_SECTION* edit) {
         }
     }
 
-    for (const auto& w : result.warnings) {
-        if (g_host.logger)
-            g_host.logger->warn(g_host.logger, utf8_to_wide(w).c_str());
-    }
-
-    cs->any_created = !result.objects.empty();
-    if (cs->any_created) {
-        if (g_host.logger)
-            g_host.logger->log(g_host.logger, utf8_to_wide(tr_fmt(u8"已生成 {} 个物件", result.objects.size())).c_str());
-        app_msg_set(AppMsgSeverity::Success,
-            tr_fmt(u8"已生成 {} 个物件", result.objects.size()));
-    } else {
-        if (g_host.logger)
-            g_host.logger->warn(g_host.logger, utf8_to_wide(tr_str(u8"未生成任何物件，请检查轨道选择")).c_str());
-        app_msg_set(AppMsgSeverity::Error, tr_str(u8"未生成任何物件，请检查轨道选择"));
-    }
 }
 
 static bool on_generate_from_imgui() {
@@ -279,14 +253,45 @@ static bool on_generate_from_imgui() {
         seed = hash_string(wide_to_utf8(g_app.project.file_path));
     }
 
-    auto* cs = new GenCallState{seed};
-    g_host.edit_handle->call_edit_section_param(cs, gen_edit_callback);
-    bool ok = cs->any_created;
-    delete cs;
-    return ok;
+    sync_scene_info();
+    auto config = cfg;
+    config.fps_num = g_app.scene.rate;
+    config.fps_den = g_app.scene.scale;
+    const bool legacy = preferences().legacy_generation;
+    GenCallState state{generate({g_app.project.objdict, g_app.project.tracks, config,
+        g_app.templates, g_app.scene, g_app.project.template_layer + 1, seed, legacy})};
+    const auto checkpoint = motion::checkpoint();
+    if (!legacy && config.convert_curves && !state.result.objects.empty()) {
+        // The sampling pass must finish before the host acquires the write lock.
+        if (!g_host.edit_handle->call_read_section_param(&state, [](void* p, EDIT_SECTION* edit) {
+            auto& result = static_cast<GenCallState*>(p)->result;
+            motion::convert(edit, g_app.templates, result.objects, result.warnings);
+        })) {
+            state.result.warnings.emplace_back("AutoZWJ: sampling unavailable, retained original motion");
+        }
+    }
+    if (!state.result.objects.empty())
+        g_host.edit_handle->call_edit_section_param(&state, gen_edit_callback);
+    if (!state.created) motion::rollback(checkpoint);
+    if (g_host.logger) {
+        for (const auto& warning : state.result.warnings)
+            g_host.logger->warn(g_host.logger, utf8_to_wide(warning).c_str());
+        if (state.created < state.result.objects.size())
+            g_host.logger->warn(g_host.logger, L"AutoZWJ: failed to create one or more objects");
+    }
+    if (!state.created) {
+        app_msg_set(AppMsgSeverity::Error, tr_str(u8"未生成任何物件，请检查轨道选择"));
+        return false;
+    }
+    auto message = tr_fmt(u8"已生成 {} 个物件", state.created);
+    if (g_host.logger)
+        g_host.logger->log(g_host.logger, utf8_to_wide("AutoZWJ: " + message).c_str());
+    app_msg_set(AppMsgSeverity::Success, message);
+    return true;
 }
 
-static void on_project_load(PROJECT_FILE*) {
+static void on_project_load(PROJECT_FILE* pf) {
+    motion::load(pf);
     // 加载和新建工程时宿主已经切换，不能通过普通关闭路径写回旧窗口。
     imgui_window_discard_project();
     reset_project_session(g_app);
@@ -459,6 +464,7 @@ EXTERN_C __declspec(dllexport) void RegisterPlugin(HOST_APP_TABLE* host) {
         L"RPP/MIDI/UTAU Files\0*.rpp;*.mid;*.midi;*.ust;*.ustx\0";
     host->register_object_menu(s_menu_config.c_str(), on_open_config);
     host->register_project_load_handler(on_project_load);
+    motion::register_module(host);
     host->register_file_drop_handler(L"[AutoZWJ] RPP/MIDI/UTAU Input", k_file_drop_filter, on_file_drop);
     up_register_menu(host);
 

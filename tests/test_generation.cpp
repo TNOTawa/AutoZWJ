@@ -211,6 +211,8 @@ static void test_animation_sequence() {
     auto res = generate(GenerationInput{objdict, tracks, config, templates, scene, 1, 42});
 
     check(res.objects.size() == 2, "animation sequence: two child objects expected");
+    check(res.objects[0].curve_template == -1 && res.objects[1].curve_template == -1,
+          "stretched sequences keep native motion");
     check(res.objects[0].sf == 1 && res.objects[0].ef == 38,
           "animation sequence: first child should preserve relative duration");
     check(res.objects[1].sf == 63 && res.objects[1].ef == 120,
@@ -259,6 +261,8 @@ static void test_animation_sequence_without_stretch() {
           "animation sequence without stretch: both sequence objects should remain");
     check(result.objects[0].sf == 1 && result.objects[0].ef == 60,
           "animation sequence without stretch: first object keeps its absolute duration");
+    check(result.objects[0].curve_template == -1 && result.objects[1].curve_template == 1,
+          "only the clipped part of an unstretched sequence needs conversion");
     check(result.objects[1].sf == 61 && result.objects[1].ef == 75,
           "animation sequence without stretch: second object is clipped to the remaining range");
 }
@@ -295,7 +299,7 @@ static void test_stretch_hold_last_frame() {
     config.flip_type = FLIP_HORIZONTAL;
     config.stretch_hold_last_to_next = true;
 
-    auto result = generate(GenerationInput{objdict, tracks, config, templates, scene, 1, 42});
+    auto result = generate(GenerationInput{objdict, tracks, config, templates, scene, 1, 42, true});
     check(result.objects.size() == 3, "hold-last mode: short note plus long note continuation expected");
     check(result.objects[0].sf == 1 && result.objects[0].ef == 30,
           "hold-last mode: long note prefix should use fixed duration");
@@ -348,7 +352,7 @@ static void test_stretch_hold_last_frame_chord_boundary() {
     config.sync_mode = SYNC_MODE_STRETCH_HOLD_LAST;
     config.fixed_duration_frames = 30;
     SceneInfo scene;
-    auto result = generate(GenerationInput{objdict, tracks, config, templates, scene, 1, 42});
+    auto result = generate(GenerationInput{objdict, tracks, config, templates, scene, 1, 42, true});
 
     check(result.objects.size() == 3,
           "hold-last chord boundary: long note prefix, tail, and chord note expected");
@@ -379,20 +383,20 @@ static void test_stretch_hold_last_frame_options() {
     aligned.sync_mode = SYNC_MODE_STRETCH_HOLD_LAST;
     aligned.fixed_duration_frames = 30;
     aligned.stretch_hold_last_to_next = false;
-    auto aligned_result = generate(GenerationInput{objdict, tracks, aligned, templates, scene, 1, 42});
+    auto aligned_result = generate(GenerationInput{objdict, tracks, aligned, templates, scene, 1, 42, true});
     check(aligned_result.objects.size() == 2 && aligned_result.objects[0].ef == 6,
           "hold-last options: unchecked short note should remain aligned");
 
     OutputConfig stretched = aligned;
     stretched.stretch_hold_last_to_next = true;
-    auto stretched_result = generate(GenerationInput{objdict, tracks, stretched, templates, scene, 1, 42});
+    auto stretched_result = generate(GenerationInput{objdict, tracks, stretched, templates, scene, 1, 42, true});
     check(stretched_result.objects.size() == 2 && stretched_result.objects[0].ef == 60,
           "hold-last options: checked short note should stretch to the next note");
 
     ObjDict compressed = objdict;
     compressed.pos = { -1.0, 0.0, 0.2 };
     compressed.length = { 0.0, 2.0, 0.1 };
-    auto compressed_result = generate(GenerationInput{compressed, tracks, aligned, templates, scene, 1, 42});
+    auto compressed_result = generate(GenerationInput{compressed, tracks, aligned, templates, scene, 1, 42, true});
     check(compressed_result.objects.size() == 2,
           "hold-last options: compressed prefix should not lose the following note");
     check(compressed_result.objects[0].sf == 1 && compressed_result.objects[0].ef == 12,
@@ -452,7 +456,74 @@ static void test_flip_counter_track_filter() {
           "flip counter with track filter: logical note index should still count filtered notes");
 }
 
+static void test_onsets_and_retiming() {
+    auto obj = make_objdict();
+    obj.pos = {-1, 0.001, 0.01, 0.5, 1, -1, 0.5};
+    obj.length.assign(7,0.25);
+    obj.pitch.assign(7,0);
+    obj.loop.assign(7,0);
+    obj.soffs.assign(7,0);
+    obj.playrate.assign(7,1);
+    obj.fileidx.assign(7,-1);
+    auto tracks = make_tracks();
+    tracks[0].count = 4;
+    tracks.push_back(tracks[0]);
+    tracks[1].number=2;
+    tracks[1].count=1;
+    auto tpl = make_templates();
+    tpl.resize(2,tpl[0]);
+    for(int i=0;i<2;++i){
+        tpl[i].source.chain = "[0.0]\neffect.name=sample\nslot="+std::to_string(i)+"\nt=0\nd=0\n";
+        ParamBake b;
+        b.active=true;
+        b.effect_index=0;
+        b.value_mode=1;
+        b.param_name="t";
+        b.param_value="$trigger.index$";
+        tpl[i].bakes.push_back(b);
+        b.param_name="d";
+        b.param_value="$trigger.interval$";
+        tpl[i].bakes.push_back(b);
+    }
+    SceneInfo scene;
+    OutputConfig cfg;
+    cfg.sync_mode=SYNC_MODE_NOTE;
+    cfg.flip_type=FLIP_HORIZONTAL;
+    cfg.alt_flip=true;
+    GenerationInput in{obj,tracks,cfg,tpl,scene,1,42};
+    auto result=generate(in);
+    check(result.objects.size()==5,"onsets preserve every note");
+    int indices[]={1,1,2,3,1}, intervals[]={29,29,30,0,0};
+    for(int i=0;i<5;i++){
+        const auto& o=result.objects[i];
+        check(o.curve_template==i%2 && o.alias_chain.find("slot="+std::to_string(i%2))!=std::string::npos,
+              "template choice is per note");
+        check(o.alias_chain.find("t="+std::to_string(indices[i])+"\n")!=std::string::npos &&
+              o.alias_chain.find("d="+std::to_string(intervals[i])+"\n")!=std::string::npos,
+              "track onset index and next distinct display frame");
+        check(o.alias_chain.find(i==2?"左右反転=1":"左右反転=0")!=std::string::npos,
+              "same-frame notes share a flip and each track starts fresh");
+    }
+    in.legacy=true;
+    auto old=generate(in);
+    check(old.objects[1].curve_template<0 && old.objects[1].alias_chain.find("左右反転=1")!=std::string::npos,
+          "compatibility mode uses old flips");
+    in.legacy=false;
+    cfg.convert_curves=false;
+    check(generate(in).objects[0].curve_template<0,"conversion disabled");
+    cfg.convert_curves=true;
+    cfg.sync_mode=SYNC_MODE_FIXED;
+    cfg.fixed_duration_frames=60;
+    check(generate(in).objects[0].curve_template<0,"same duration keeps original");
+    cfg.sync_mode=SYNC_MODE_STRETCH_HOLD_LAST;
+    check(generate(in).objects.size()==5 && cfg.effective_sync_mode(false)==SYNC_MODE_NEXT,
+          "new mode never creates hold tails");
+    cfg.stretch_hold_last_to_next=false;
+    check(cfg.effective_sync_mode(false)==SYNC_MODE_NOTE,"old aligned setting");
+}
+
 int main() {
+    test_onsets_and_retiming();
     test_round_up();
     test_motion_value_compatibility();
     test_gap_round_up();

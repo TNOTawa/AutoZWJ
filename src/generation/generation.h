@@ -16,6 +16,7 @@ struct GenerationInput {
     SceneInfo scene;
     int base_layer;
     uint32_t seed;
+    bool legacy = false;
 };
 
 struct GenerationResult {

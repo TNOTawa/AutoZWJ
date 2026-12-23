@@ -10,7 +10,7 @@
 namespace {
 
 constexpr std::string_view kMagic = "AZWC";
-constexpr uint32_t kFormatVersion = 1;
+constexpr uint32_t kFormatVersion = 2;
 constexpr size_t kMaxSerializedBytes = 16 * 1024 * 1024;
 constexpr uint32_t kMaxStringBytes = 1024 * 1024;
 constexpr uint32_t kMaxCollectionItems = 10000;
@@ -87,13 +87,12 @@ class Reader {
 public:
     explicit Reader(std::string_view bytes) : bytes_(bytes) {}
 
-    bool read_header() {
+    bool read_header(uint32_t& version) {
         if (bytes_.size() > kMaxSerializedBytes || bytes_.substr(0, kMagic.size()) != kMagic) {
             return false;
         }
         position_ = kMagic.size();
-        uint32_t version = 0;
-        return read_u32(version) && version == kFormatVersion;
+        return read_u32(version) && (version == 1 || version == kFormatVersion);
     }
 
     bool read_u8(uint8_t& value) {
@@ -312,12 +311,13 @@ std::string serialize_configuration_defaults(const ConfigurationDefaults& defaul
     Writer writer;
     writer.write_header();
     writer.write_bool(defaults.has_regular_config);
-    // 保留 v1 文件布局，场景帧率和源文件偏移不进入全局默认值。
+    // 保留 v1 字段顺序，场景帧率和源文件偏移不进入全局默认值。
     OutputConfig regular = defaults.regular_config;
     regular.fps_num = OutputConfig{}.fps_num;
     regular.fps_den = OutputConfig{}.fps_den;
     regular.base_time_sec = 0.0;
     write_output_config(writer, regular);
+    writer.write_bool(regular.convert_curves);
     writer.write_bool(!defaults.effect_chain.empty());
     write_effect_chain(writer, defaults.effect_chain);
     return writer.finish();
@@ -326,12 +326,14 @@ std::string serialize_configuration_defaults(const ConfigurationDefaults& defaul
 bool deserialize_configuration_defaults(std::string_view bytes,
                                         ConfigurationDefaults& defaults) {
     Reader reader(bytes);
-    if (!reader.read_header()) return false;
+    uint32_t version = 0;
+    if (!reader.read_header(version)) return false;
 
     ConfigurationDefaults decoded;
     bool has_effect_chain = false;
     if (!reader.read_bool(decoded.has_regular_config) ||
         !read_output_config(reader, decoded.regular_config) ||
+        (version >= 2 && !reader.read_bool(decoded.regular_config.convert_curves)) ||
         !reader.read_bool(has_effect_chain) ||
         !read_effect_chain(reader, decoded.effect_chain) ||
         !reader.finished() ||

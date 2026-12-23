@@ -9,6 +9,7 @@
 #include "chain/template_chain.h"
 #include "tools/tempo/tempo_apply.h"
 #include "adapters/menu_registry.h"
+#include "adapters/motion_curves.h"
 #include "adapters/configuration_defaults_store.h"
 #include <algorithm>
 #include <sstream>
@@ -322,6 +323,7 @@ void render_track_tree(bool read_only) {
 void render_nav_bar() {
     if (!ImGui::BeginMenuBar()) return;
 
+    bool confirm_cleanup = false;
     // 工具菜单
     if (ImGui::BeginMenu(tr(u8"工具"))) {
         if (ImGui::MenuItem(tr(u8"应用BPM网格到时间轴"))) {
@@ -331,6 +333,7 @@ void render_nav_bar() {
                 g_show_no_project_popup = true;
             }
         }
+        confirm_cleanup = ImGui::MenuItem(tr(u8"清理未使用的运动曲线"));
         ImGui::Separator();
         if (ImGui::MenuItem(tr(u8"功能开关页面"))) {
             // 不能在此处直接 OpenPopup：菜单内弹出的 popup 会因 ID 上下文
@@ -396,6 +399,30 @@ void render_nav_bar() {
     }
 
     ImGui::EndMenuBar();
+
+    if (confirm_cleanup) ImGui::OpenPopup(tr(u8"清理未使用的运动曲线"));
+    if (ImGui::BeginPopupModal(tr(u8"清理未使用的运动曲线"), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted(tr(u8"将检查所有场景，只删除没有物件使用的曲线。"));
+        ImGui::TextUnformatted(tr(u8"清理无法撤销。剪贴板和撤销记录中的物件可能丢失动效。"));
+        if (ImGui::Button(tr(u8"取消"), ImVec2(UI::S(100), 0))) ImGui::CloseCurrentPopup();
+        ImGui::SetItemDefaultFocus();
+        ImGui::SameLine();
+        if (ImGui::Button(tr(u8"清理"), ImVec2(UI::S(100), 0))) {
+            ImGui::CloseCurrentPopup();
+            const auto result = motion::cleanup(g_host.edit_handle);
+            if (!result.complete) {
+                app_msg_set(AppMsgSeverity::Warn, tr_str(u8"未能检查所有场景或返回原场景，未清理曲线"));
+                if (g_host.logger) g_host.logger->warn(g_host.logger, L"AutoZWJ: curve cleanup aborted");
+            } else if (!result.removed) {
+                app_msg_set(AppMsgSeverity::Info, tr_fmt(u8"已检查 {} 个场景，没有未使用的运动曲线", result.scenes));
+            } else {
+                app_msg_set(AppMsgSeverity::Success,
+                    tr_fmt(u8"已检查 {} 个场景，清理 {} 条曲线（{} 字节）。请保存工程。",
+                           result.scenes, result.removed, result.bytes));
+            }
+        }
+        ImGui::EndPopup();
+    }
 
     if (g_show_no_project_popup) {
         g_show_no_project_popup = false;
@@ -482,6 +509,12 @@ static void render_preferences_popup() {
     if (ImGui::Button(tr(u8"恢复默认##xmidi"))) {
         preferences_reset_xmidi();
     }
+
+    ImGui::Spacing();
+    ImGui::Text("%s", tr(u8"生成设置"));
+    ImGui::Separator();
+    if (ImGui::Checkbox(tr(u8"使用旧版生成逻辑"), &pref.legacy_generation))
+        preferences_save();
 
     ImGui::Spacing();
     ImGui::Text("%s", tr(u8"窗口设置"));
@@ -916,10 +949,12 @@ void render_config_panel() {
         else if (flip_idx == 2) cfg.flip_type = FLIP_CW;
         else cfg.flip_type = FLIP_CCW;
 
-        const char* counter_modes[] = { tr(u8"全部"), tr(u8"图层") };
+        const bool legacy = preferences().legacy_generation;
+        const char* counter_modes[] = { legacy ? tr(u8"全部") : tr(u8"起音"), tr(u8"图层") };
         ImGui::SetNextItemWidth(UI::S(100.0f));
         ImGui::Combo(tr(u8"计数模式"), &cfg.flip_counter_mode, counter_modes, 2);
-        HelpTooltip(tr(u8"全部：按全局物件顺序计数；图层：仅按当前图层内物件计数"));
+        HelpTooltip(legacy ? tr(u8"全部：按全局物件顺序计数；图层：仅按当前图层内物件计数")
+                           : tr(u8"按起音时，同一轨道内同帧开始的音符一起翻转。按图层时，各层独立计数。"));
         ImGui::Unindent(UI::S(16.0f));
     }
     if (flip_highlight) {
@@ -940,15 +975,32 @@ void render_config_panel() {
         tr(u8"仅在间隙并拉伸固定值"),
         tr(u8"拉伸并固定最后一帧")
     };
-    ImGui::Combo(tr(u8"同步模式"), &cfg.sync_mode, sync_labels, 6);
-    if (cfg.sync_mode == SYNC_MODE_FIXED || cfg.sync_mode == SYNC_MODE_GAP_FIXED ||
-        cfg.sync_mode == SYNC_MODE_STRETCH_HOLD_LAST) {
+    const bool legacy = preferences().legacy_generation;
+    int mode = cfg.effective_sync_mode(legacy);
+    if (ImGui::BeginCombo(tr(u8"同步模式"), sync_labels[mode])) {
+        if (!legacy) {
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 0.0f));
+            ImGui::Checkbox(tr(u8"转换运动曲线"), &cfg.convert_curves);
+            ImGui::PopStyleVar();
+            HelpTooltip(tr(u8"按模板原速播放动效。物件较短时截断，较长时保持结束值。"));
+            ImGui::Separator();
+        }
+        const int count = legacy ? IM_ARRAYSIZE(sync_labels) : SYNC_MODE_STRETCH_HOLD_LAST;
+        for (int i = 0; i < count; ++i) {
+            if (ImGui::Selectable(sync_labels[i], i == mode))
+                cfg.sync_mode = mode = i;
+            if (i == mode) ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
+    if (mode == SYNC_MODE_FIXED || mode == SYNC_MODE_GAP_FIXED ||
+        mode == SYNC_MODE_STRETCH_HOLD_LAST) {
         ImGui::Indent(UI::S(16.0f));
         if (ImGui::InputInt(tr(u8"固定帧数"), &cfg.fixed_duration_frames, 1, 10)) {
             g_app.project.fixed_duration_frames_initialized = true;
         }
         if (cfg.fixed_duration_frames < 1) cfg.fixed_duration_frames = 1;
-        if (cfg.sync_mode == SYNC_MODE_STRETCH_HOLD_LAST) {
+        if (mode == SYNC_MODE_STRETCH_HOLD_LAST) {
             ImGui::Checkbox(tr(u8"拉伸至下一音符"), &cfg.stretch_hold_last_to_next);
         }
         ImGui::Unindent(UI::S(16.0f));
@@ -1022,18 +1074,20 @@ void render_config_panel() {
 
         cfg.mapping_strategy = strategy_idx + 1;
     }
-
-    ImGui::Spacing();
-    if (ImGui::Button(tr(u8"设为常规配置默认值"))) {
-        auto defaults = configuration_defaults();
-        defaults.has_regular_config = true;
-        defaults.regular_config = cfg;
-        if (configuration_defaults_save(defaults)) {
-            app_msg_set(AppMsgSeverity::Success, tr_str(u8"已保存常规配置默认值"));
-        } else if (g_host.logger) {
-            g_host.logger->error(g_host.logger,
-                utf8_to_wide("AutoZWJ: " + tr_str(u8"保存常规配置默认值失败")).c_str());
+    if (ImGui::BeginPopupContextWindow("##RegularConfigMenu", ImGuiPopupFlags_MouseButtonRight |
+                                      ImGuiPopupFlags_NoOpenOverItems)) {
+        if (ImGui::MenuItem(tr(u8"设为常规配置默认值"))) {
+            auto defaults = configuration_defaults();
+            defaults.has_regular_config = true;
+            defaults.regular_config = cfg;
+            if (configuration_defaults_save(defaults)) {
+                app_msg_set(AppMsgSeverity::Success, tr_str(u8"已保存常规配置默认值"));
+            } else if (g_host.logger) {
+                g_host.logger->error(g_host.logger,
+                    utf8_to_wide("AutoZWJ: " + tr_str(u8"保存常规配置默认值失败")).c_str());
+            }
         }
+        ImGui::EndPopup();
     }
 }
 

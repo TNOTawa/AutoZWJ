@@ -38,6 +38,7 @@ static void save_project_config(PROJECT_FILE* pf, const OutputConfig& cfg, const
     pf->set_param_string("rppinexo.use_round_up", cfg.use_round_up ? "1" : "0");
     pf->set_param_string("rppinexo.clipping", std::to_string(cfg.clipping).c_str());
     pf->set_param_string("rppinexo.is_ex_set", std::to_string(cfg.is_ex_set).c_str());
+    pf->set_param_string("rppinexo.convert_curves", cfg.convert_curves ? "1" : "0");
     pf->set_param_string("rppinexo.sync_mode", std::to_string(cfg.sync_mode).c_str());
     if (persist_fixed_duration) {
         pf->set_param_string("rppinexo.fixed_duration_frames", std::to_string(cfg.fixed_duration_frames).c_str());
@@ -105,6 +106,8 @@ void load_project_state_from_project_file(EDIT_SECTION* edit, AppState& app, con
     if (val) cfg.clipping = std::atoi(val);
     val = pf->get_param_string("rppinexo.is_ex_set");
     if (val) cfg.is_ex_set = std::atoi(val);
+    val = pf->get_param_string("rppinexo.convert_curves");
+    if (val) cfg.convert_curves = std::atoi(val) != 0;
     val = pf->get_param_string("rppinexo.sync_mode");
     if (val) cfg.sync_mode = std::clamp(std::atoi(val), SYNC_MODE_NOTE, SYNC_MODE_STRETCH_HOLD_LAST);
     val = pf->get_param_string("rppinexo.fixed_duration_frames");
